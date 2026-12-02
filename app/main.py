@@ -8641,6 +8641,31 @@ User-agent: *
 Allow: /
 Crawl-delay: 5
 
+# ⚠️ Schede del catalogo: fuori dalla scansione (02/12/2026).
+#
+# /film/{id} e /serie/{id} esistono per gli utenti, e sono una pagina per
+# ciascuno del oltre un milione di titoli TMDb. Non sono in sitemap, e quando
+# il titolo e' fra i curati la scheda fa gia' canonical verso
+# /dove-vedere/{slug}. Ma restavano scansionabili, ed erano le 130.000 righe
+# "Esclusa in base al tag noindex" del report.
+#
+# Un Product Expert Diamante sulla community Search Central, thread 479770842:
+# "Non c'e' alcun dubbio sul fatto che consentire la scansione e/o peggio
+# ancora l'indicizzazione delle schede del catalogo possa avere una ricaduta
+# negativa sul ranking, quindi intervenire perche' cio' non avvenga e'
+# comunque un bene". Il punto e' che `noindex` esclude dall'indicizzazione ma
+# NON dall'esistenza: quelle pagine venivano comunque scansionate e
+# contribuivano alla valutazione del dominio.
+#
+# ⚠️ IL PREZZO, da sapere: bloccate qui, Googlebot non potra' piu' leggere il
+# loro `noindex`. E' la stessa trappola che nel 2026 e' costata dieci
+# settimane (un noindex vale solo se il crawler riesce a leggere la pagina).
+# Si accetta adesso perche' la ripulitura e' gia' avvenuta: all'1/12 le
+# indicizzate su TUTTO il dominio erano 6, quindi non c'e' quasi nulla in
+# indice che resterebbe bloccato dentro. Non si sarebbe potuto fare a maggio.
+Disallow: /film/
+Disallow: /serie/
+
 # Aree private/tecniche da non indicizzare anche per i bot leciti
 Disallow: /admin/
 Disallow: /api/
