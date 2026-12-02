@@ -1194,6 +1194,26 @@ def _utm_chiave(request: Request):
             _utm_pulisci(q.get("utm_campaign")) or "(non impostato)",
             _utm_pulisci(q.get("utm_content")) or "(non impostato)",
         )
+    # L'app apre il sito con ?src=..., senza utm_source. Senza questo ramo
+    # ogni apertura dell'app passava inosservata: e' esattamente il numero
+    # che e' venuto a mancare quando il Play Console ha smesso di fornire le
+    # prime aperture ("Alcuni dati su Prime aperture su dispositivo al
+    # momento non sono disponibili"). Stesso buffer, stessa tabella, stessa
+    # pagina admin: /admin/utm-stats.
+    #
+    # ⚠️ DOPO il ramo utm_source, non prima. Un annuncio che porta a
+    # /?src=app&utm_source=meta deve restare attribuito alla campagna: se
+    # src vincesse, gli arrivi di Meta sparirebbero dentro quelli dell'app.
+    #
+    # ⚠️ Questa funzione decide anche che cosa NON va in cache di bordo (vedi
+    # cloudflare_cache_headers). E' voluto: se la URL di apertura dell'app
+    # restasse cachata a Cloudflare il server non vedrebbe le aperture e il
+    # contatore segnerebbe 1 al giorno. La home non e' comunque in whitelist
+    # di cache, quindi in pratica cambia solo per i link /film/{id}?src=ios.
+    src = _utm_pulisci(q.get("src"))
+    if src:
+        return (src, "(src)", "(senza utm)", "(senza utm)")
+
     for par in _UTM_PARAMETRI_CLIC:
         if q.get(par):
             return (f"({par})", "(senza utm)", "(senza utm)", "(senza utm)")
