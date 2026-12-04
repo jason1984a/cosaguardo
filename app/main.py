@@ -1451,6 +1451,22 @@ async def cloudflare_cache_headers(request: Request, call_next):
     if response.status_code not in (200, 304):
         return response
 
+    # ⚠️ Mai su una pagina costruita per un utente loggato.
+    #
+    # /film/{id} e /serie/{id} sono in whitelist, ma il loro contenuto NON e'
+    # uguale per tutti: i bottoni dicono "Aggiungi ai preferiti" oppure "Nei
+    # preferiti" a seconda di chi guarda. Qui sotto si toglie `Vary: Cookie` e
+    # si dichiara `public, max-age=7200`: senza questo controllo, la copia
+    # generata per chi e' loggato finisce nella cache del browser e gli viene
+    # riservita per due ore anche dopo il logout — e, se Cloudflare un giorno
+    # onorasse quegli header, verrebbe servita a chiunque.
+    #
+    # Costato un'ora il 04/12/2026: una scheda film letta da anonimo mostrava
+    # i bottoni e tutte le altre no. Sembrava dipendere dal film. Era la copia
+    # da loggato di quella pagina, rimasta nella cache del browser.
+    if request.session.get("user_id"):
+        return response
+
     # Rimuovi `Cookie` dal header `Vary` lasciando intatti gli altri valori.
     # Es: "Cookie, Accept-Encoding" → "Accept-Encoding"
     vary_header = response.headers.get("vary", "")

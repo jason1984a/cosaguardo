@@ -1846,11 +1846,26 @@ a.detail-genre-tag--link:focus-visible {
 
             {# AZIONI #}
             <div class="detail-actions">
-                {% if is_logged_in %}
+                {# ⚠️ Niente "if is_logged_in" attorno a questi due bottoni.
+                   Prima c'era, e il risultato era che un ospite su una scheda
+                   FILM non vedeva nessuna azione, mentre sulla scheda di una
+                   SERIE vedeva "Aggiungi alle mie serie" — che sta fuori da
+                   quel blocco apposta (vedi il commento piu' sotto: "SEMPRE
+                   visibile anche guest, per spingere alla registrazione").
+                   Stessa app, due comportamenti opposti a seconda del tipo di
+                   titolo. Ora i film si comportano come le serie: il bottone
+                   si vede sempre, e al clic un ospite riceve l'invito ad
+                   accedere invece del nulla.
+
+                   ⚠️ Il controllo del login resta comunque lato server:
+                   /feedback risponde {"status":"error","message":"not logged"}
+                   a chi non ha sessione. Qui si aggiunge solo che l'utente se
+                   ne accorge. #}
                 <button class="detail-btn {% if is_liked %}detail-btn-liked{% else %}detail-btn-secondary{% endif %}"
                     id="btn-like"
                     data-title="{{ detail.title | e }}"
                     data-type="{{ detail.content_type }}"
+                    data-logged-in="{% if is_logged_in %}true{% else %}false{% endif %}"
                     onclick="toggleFeedback(this, 'liked')">
                     <i data-lucide="{{ 'heart' if is_liked else 'heart' }}" style="width:15px;height:15px;stroke:currentColor;stroke-width:2;pointer-events:none;"></i>
                     {{ "Nei preferiti" if is_liked else "Aggiungi ai preferiti" }}
@@ -1862,12 +1877,12 @@ a.detail-genre-tag--link:focus-visible {
                     id="btn-seen"
                     data-title="{{ detail.title | e }}"
                     data-type="{{ detail.content_type }}"
+                    data-logged-in="{% if is_logged_in %}true{% else %}false{% endif %}"
                     onclick="toggleFeedback(this, 'seen')">
                     <i data-lucide="{{ 'check-circle' if is_seen else 'eye' }}" style="width:15px;height:15px;stroke:currentColor;stroke-width:2;pointer-events:none;"></i>
                     {{ "Già visto" if is_seen else "Segna come visto" }}
                 </button>
-                {% endif %}
-                {% endif %}{# /is_logged_in #}
+                {% endif %}{# /non e' una serie #}
 
                 {% if detail.content_type == "tv" %}
                 {# ─── TV: widget tracking 3-stati ─── #}
@@ -2895,6 +2910,14 @@ document.addEventListener("DOMContentLoaded", function() {
 });
 
 async function toggleFeedback(btn, type) {
+    // Ospite: stesso trattamento del widget serie. Senza questo, il clic
+    // parte, /feedback risponde "not logged", e la funzione esce in
+    // silenzio: il bottone non cambia e l'utente non sa perche'.
+    if (btn.dataset.loggedIn !== 'true') {
+        cgShowLoginToast('Accedi per salvare i titoli nella tua raccolta.');
+        return;
+    }
+
     const title = btn.dataset.title;
     const contentType = btn.dataset.type;
 
