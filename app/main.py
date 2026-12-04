@@ -52,6 +52,7 @@ from app.db import (
     get_series_tracking,
     list_series_tracking,
     get_seen_titles_full,
+    get_watchlist_titles_full,
     get_series_seasons_cache,
     get_series_seasons_cache_batch,
     upsert_series_seasons_cache,
@@ -2459,6 +2460,37 @@ def save_feedback(request: Request, data: dict = Body(...)):
             preference="disliked"
         )
 
+    elif feedback_type == "watchlist":
+        # Interruttore, come 'seen': lo stesso bottone mette e toglie.
+        stato = None
+        try:
+            from app.db import get_title_state
+            stato = get_title_state(user_id, title, content_type)
+        except Exception as e:
+            log.warning("save_feedback: get_title_state fallita (watchlist) uid=%s: %s", user_id, e)
+        # ⚠️ Una riga scritta prima della migrazione non ha la chiave, e
+        # sqlite3.Row solleva su una colonna assente invece di dare None.
+        try:
+            attuale = stato["watchlist"] if stato is not None else 0
+        except (IndexError, KeyError, TypeError):
+            attuale = 0
+        upsert_title_state(
+            user_id=user_id,
+            title=title,
+            content_type=content_type,
+            watchlist=0 if attuale == 1 else 1,
+        )
+
+    elif feedback_type == "unwatchlist":
+        # Toglie e basta, senza invertire: lo usa la x nella raccolta, dove un
+        # interruttore rimetterebbe dentro un titolo gia' tolto altrove.
+        upsert_title_state(
+            user_id=user_id,
+            title=title,
+            content_type=content_type,
+            watchlist=0,
+        )
+
     elif feedback_type == "seen":
         current_state = None
         try:
@@ -3031,6 +3063,24 @@ def la_mia_raccolta(request: Request):
             f['_kind'] = 'film-seen'
     except Exception as e:
         log.warning("la-mia-raccolta: get_seen_titles_full fallita uid=%s: %s", user_id, e)
+
+    # ── Film in watchlist (stessa logica dei visti: titolo + poster risolto)
+    #
+    # ⚠️ Stesso schema della scheda "Visti", che gia' unisce due sorgenti:
+    # le serie hanno il loro tracking con la stagione, i film stanno su
+    # user_title_state. Qui si uniscono per la scheda "Voglio guardare".
+    watchlist_film = []
+    try:
+        wl_raw = get_watchlist_titles_full(user_id, content_type="movie")
+        watchlist_film = _enrich_titles_with_posters(wl_raw)
+        for f in watchlist_film:
+            f['_kind'] = 'film-watchlist'
+    except Exception as e:
+        log.warning("la-mia-raccolta: get_watchlist_titles_full fallita uid=%s: %s", user_id, e)
+
+    watchlist = watchlist + watchlist_film
+    watchlist.sort(key=lambda x: x.get('updated_at') or '', reverse=True)
+    watchlist = _dedup_by_tmdb_id(watchlist)
 
     # ── Tab "Visti" = serie completate + film visti, ordinato per recency, dedup
     visti = completed_series + seen_films
@@ -6883,6 +6933,7 @@ def film_detail(request: Request, tmdb_id: int):
             "is_logged_in": bool(user_id),
             "is_liked":   title_state.get("preference") == "liked",
             "is_seen":    title_state.get("seen", 0) == 1,
+            "is_watchlist": title_state.get("watchlist", 0) == 1,
             "seo_slug":   seo_slug,
             # Link prova gratuita Prime (bounty 3 €) per la CTA nelle schede
             "amazon_bounty_link": get_amazon_bounty_link("film"),

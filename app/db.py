@@ -587,6 +587,17 @@ def init_db():
             )
         """)
 
+        # ⚠️ watchlist e' una TERZA dimensione, non un valore di preference.
+        # Un film puo' essere "voglio guardarlo" senza essere ne' piaciuto ne'
+        # visto, e puo' restare nei preferiti dopo averlo visto. Infilarlo in
+        # preference (che vale 'liked'/'disliked') avrebbe significato che
+        # metterlo in lista cancella il like.
+        # Le serie NON usano questa colonna: hanno user_series_tracking con i
+        # loro tre stati, che porta anche la stagione.
+        _uts_cols = {r[1] for r in cur.execute("PRAGMA table_info(user_title_state)").fetchall()}
+        if "watchlist" not in _uts_cols:
+            cur.execute("ALTER TABLE user_title_state ADD COLUMN watchlist INTEGER NOT NULL DEFAULT 0")
+
         # home_picks creata qui (anche se ensure_home_picks_table la ricrea idempotentemente)
         # così l'indice qui sotto può essere creato in init_db senza dipendere da chiamate lazy.
         cur.execute("""
@@ -1042,14 +1053,42 @@ def get_liked_titles_by_user(user_id: int, content_type: str | None = None):
         conn.close()
     return rows
 
-def upsert_title_state(user_id: int, title: str, content_type: str, seen=None, preference=None):
+# ⚠️ Istanze non ancora passate da init_db() (o avviate da uno script che non
+# lo chiama): senza questa guardia la prima query su watchlist esploderebbe
+# con "no such column". Il flag evita la PRAGMA a ogni chiamata — questa
+# funzione sta sulla strada di ogni scheda aperta.
+_watchlist_pronta = False
+
+
+def _assicura_colonna_watchlist():
+    global _watchlist_pronta
+    if _watchlist_pronta:
+        return
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        cols = {r[1] for r in cur.execute("PRAGMA table_info(user_title_state)").fetchall()}
+        if cols and "watchlist" not in cols:
+            cur.execute("ALTER TABLE user_title_state ADD COLUMN watchlist INTEGER NOT NULL DEFAULT 0")
+            conn.commit()
+        _watchlist_pronta = True
+    except Exception:
+        pass
+    finally:
+        conn.close()
+
+
+def upsert_title_state(user_id: int, title: str, content_type: str, seen=None,
+                       preference=None, watchlist=None):
+    """None = lascia il valore com'e'. Vale per tutti e tre i campi."""
+    _assicura_colonna_watchlist()
     conn = get_connection()
     try:
         cur = conn.cursor()
 
         cur.execute(
             """
-            SELECT id, seen, preference
+            SELECT id, seen, preference, watchlist
             FROM user_title_state
             WHERE user_id = ? AND title = ? AND content_type = ?
             """,
@@ -1060,27 +1099,32 @@ def upsert_title_state(user_id: int, title: str, content_type: str, seen=None, p
         if existing:
             new_seen = existing["seen"] if seen is None else seen
             new_preference = existing["preference"] if preference is None else preference
+            new_watchlist = existing["watchlist"] if watchlist is None else watchlist
 
             cur.execute(
                 """
                 UPDATE user_title_state
-                SET seen = ?, preference = ?, updated_at = CURRENT_TIMESTAMP
+                SET seen = ?, preference = ?, watchlist = ?,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE user_id = ? AND title = ? AND content_type = ?
                 """,
-                (new_seen, new_preference, user_id, title, content_type)
+                (new_seen, new_preference, new_watchlist,
+                 user_id, title, content_type)
             )
         else:
             cur.execute(
                 """
-                INSERT INTO user_title_state (user_id, title, content_type, seen, preference)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO user_title_state
+                    (user_id, title, content_type, seen, preference, watchlist)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user_id,
                     title,
                     content_type,
                     0 if seen is None else seen,
-                    preference
+                    preference,
+                    0 if watchlist is None else watchlist,
                 )
             )
 
@@ -1090,12 +1134,17 @@ def upsert_title_state(user_id: int, title: str, content_type: str, seen=None, p
 
 
 def get_title_state(user_id: int, title: str, content_type: str):
+    # ⚠️ watchlist DEVE stare in questo SELECT: /feedback la legge da qui per
+    # invertire l'interruttore. Senza, sqlite3.Row solleva sulla colonna
+    # assente, il ramo di sicurezza ripiega su 0, e il bottone mette in lista
+    # ma non toglie mai. Trovato in prova il 04/12/2026, non in produzione.
+    _assicura_colonna_watchlist()
     conn = get_connection()
     try:
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT seen, preference
+            SELECT seen, preference, watchlist
             FROM user_title_state
             WHERE user_id = ? AND title = ? AND content_type = ?
             """,
@@ -1152,6 +1201,43 @@ def get_seen_titles_full(user_id: int, content_type: str | None = None):
                 SELECT title, content_type, updated_at
                 FROM user_title_state
                 WHERE user_id = ? AND seen = 1
+                ORDER BY updated_at DESC
+                """,
+                (user_id,)
+            )
+        rows = cur.fetchall()
+    finally:
+        conn.close()
+    return rows
+
+
+def get_watchlist_titles_full(user_id: int, content_type: str | None = None):
+    """I titoli segnati "voglio guardarlo", piu' recenti prima.
+
+    Gemella di get_seen_titles_full: stessa forma del risultato, cosi'
+    /la-mia-raccolta li puo' unire alle serie in watchlist nella stessa
+    scheda senza trattarli in modo diverso.
+    """
+    _assicura_colonna_watchlist()
+    conn = get_connection()
+    try:
+        cur = conn.cursor()
+        if content_type:
+            cur.execute(
+                """
+                SELECT title, content_type, updated_at
+                FROM user_title_state
+                WHERE user_id = ? AND content_type = ? AND watchlist = 1
+                ORDER BY updated_at DESC
+                """,
+                (user_id, content_type)
+            )
+        else:
+            cur.execute(
+                """
+                SELECT title, content_type, updated_at
+                FROM user_title_state
+                WHERE user_id = ? AND watchlist = 1
                 ORDER BY updated_at DESC
                 """,
                 (user_id,)
@@ -1229,12 +1315,13 @@ def get_liked_states_by_user(user_id: int, content_type: str | None = None):
     return rows
 
 def get_title_states_map(user_id: int, content_type: str):
+    _assicura_colonna_watchlist()
     conn = get_connection()
     try:
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT title, seen, preference
+            SELECT title, seen, preference, watchlist
             FROM user_title_state
             WHERE user_id = ? AND content_type = ?
             """,
@@ -1250,6 +1337,7 @@ def get_title_states_map(user_id: int, content_type: str):
         result[key] = {
             "seen": row["seen"],
             "preference": row["preference"],
+            "watchlist": row["watchlist"],
         }
 
     return result

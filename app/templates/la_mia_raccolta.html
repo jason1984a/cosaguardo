@@ -367,7 +367,7 @@
 
     {# Macro per renderizzare una card. content_type può essere "movie" o "tv".
        has_remove=true → mostra il bottone × per rimozione.
-       remove_kind: 'series-tracked' (DELETE tracking) o 'film-seen' (toggle save-feedback)
+       remove_kind: 'series-tracked' (DELETE tracking), 'film-seen', 'film-watchlist'
                     o 'liked' (toggle liked) — letto da JS sul click. #}
     {% macro card(item, has_remove=false, show_season=false, show_type=false, remove_kind='') %}
     {% set ctype = item.content_type or 'tv' %}
@@ -423,19 +423,19 @@
         {% endif %}
     </div>
 
-    {# ─── Panel: Voglio guardare (solo serie) ─────────────────────── #}
+    {# ─── Panel: Voglio guardare (serie in watchlist + film) ─────── #}
     <div class="lmr-panel" id="panel-watchlist" role="tabpanel" hidden>
         {% if watchlist %}
         <div class="lmr-grid">
             {% for s in watchlist %}
-                {{ card(s, has_remove=true) }}
+                {{ card(s, has_remove=true, show_type=true) }}
             {% endfor %}
         </div>
         {% else %}
         <div class="lmr-empty">
             <div class="lmr-empty-icon">📌</div>
-            <h3 class="lmr-empty-title">Nessuna serie salvata</h3>
-            <p class="lmr-empty-text">Salva qui le serie che vorresti vedere — tornerai a trovarle quando avrai voglia di iniziare qualcosa di nuovo.</p>
+            <h3 class="lmr-empty-title">Niente in lista</h3>
+            <p class="lmr-empty-text">Salva qui i film e le serie che vorresti vedere — li ritrovi quando avrai voglia di iniziare qualcosa di nuovo.</p>
         </div>
         {% endif %}
     </div>
@@ -509,8 +509,13 @@
     // ─── Remove from list ──────────────────────────────────────────
     // Tre kind possibili (data-kind sulla card):
     //   'series-tracked' → DELETE /api/series/track/{tmdb_id}
-    //   'film-seen'      → POST /save-feedback {feedback_type:'seen'} (toggle)
-    //   'liked'          → POST /save-feedback {feedback_type:'unliked'}
+    //   'film-seen'      → POST /feedback {feedback_type:'seen'} (interruttore)
+    //   'film-watchlist' → POST /feedback {feedback_type:'unwatchlist'}
+    //   'liked'          → POST /feedback {feedback_type:'unliked'}
+    //
+    // ⚠️ /feedback, non /save-feedback: quella rotta non esiste e non e' mai
+    // esistita. Fino al 04/12/2026 ogni x su un film visto o su un preferito
+    // rispondeva 404 e mostrava "Rimozione non riuscita".
     document.querySelectorAll('.lmr-card-remove').forEach(function(btn) {
         btn.addEventListener('click', function(e) {
             e.preventDefault();
@@ -535,7 +540,7 @@
                 init = { method: 'DELETE', credentials: 'same-origin' };
             } else if (kind === 'film-seen') {
                 // Toggle: il record è seen=1, lo portiamo a 0
-                endpoint = '/save-feedback';
+                endpoint = '/feedback';
                 init = {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -546,8 +551,23 @@
                         feedback_type: 'seen'
                     }),
                 };
+            } else if (kind === 'film-watchlist') {
+                // 'unwatchlist' e non 'watchlist': qui si toglie e basta.
+                // Con l'interruttore, una x premuta su un titolo gia' tolto
+                // da un'altra scheda aperta lo rimetterebbe dentro.
+                endpoint = '/feedback';
+                init = {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        title: title,
+                        content_type: ctype,
+                        feedback_type: 'unwatchlist'
+                    }),
+                };
             } else if (kind === 'liked') {
-                endpoint = '/save-feedback';
+                endpoint = '/feedback';
                 init = {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
