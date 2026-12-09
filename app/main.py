@@ -6318,8 +6318,24 @@ def api_raccolta(request: Request):
         da_vedere = _enrich_titles_with_posters(
             get_watchlist_titles_full(uid, content_type="movie"))
     except Exception as e:
-        log.warning("api_raccolta: watchlist fallita uid=%s: %s", uid, e)
+        log.warning("api_raccolta: watchlist film fallita uid=%s: %s", uid, e)
         da_vedere = []
+
+    # Le serie in watchlist vengono dalla LORO tabella, dove hanno gia'
+    # tmdb_id e locandina salvati al momento del track: niente da risolvere.
+    try:
+        for r in list_series_tracking(uid, "watchlist"):
+            d = dict(r)
+            da_vedere.append({
+                "tmdb_id":      d.get("tmdb_id"),
+                "title":        d.get("title") or "",
+                "content_type": "tv",
+                "poster_url":   d.get("poster_url") or "",
+                "updated_at":   d.get("updated_at") or "",
+            })
+        da_vedere.sort(key=lambda x: x.get("updated_at") or "", reverse=True)
+    except Exception as e:
+        log.warning("api_raccolta: watchlist serie fallita uid=%s: %s", uid, e)
 
     def voce(d):
         return {
@@ -6344,6 +6360,13 @@ def api_raccolta_segna(
     visto: bool = Body(None, embed=True),
     preferito: bool = Body(None, embed=True),
     watchlist: bool = Body(None, embed=True),
+    # ⚠️ Servono SOLO per la watchlist delle serie, che vive in
+    # user_series_tracking ed e' indicizzata per tmdb_id (non per titolo come
+    # tutto il resto di questo endpoint). La locandina si salva al momento
+    # del track perche' la raccolta la rilegge da li' senza dover risolvere
+    # di nuovo il titolo su TMDb.
+    tmdb_id: int = Body(None, embed=True),
+    poster_url: str = Body("", embed=True),
 ):
     """
     Segna o toglie visto e preferito.
@@ -6369,6 +6392,74 @@ def api_raccolta_segna(
     preferenza = None
     if preferito is not None:
         preferenza = "liked" if preferito else ""
+
+    # ── Serie: la watchlist non sta in user_title_state ───────────────
+    #
+    # ⚠️ Le serie hanno una riga sola per (utente, serie) con UNO stato fra
+    # watchlist / watching / completed. Scrivere "watchlist" su una serie che
+    # l'utente sta guardando ne cancellerebbe la stagione: e' una perdita di
+    # dati silenziosa, e chi tocca il pulsante dall'app non puo' nemmeno
+    # saperlo, perche' l'app quei due stati non li mostra.
+    #
+    # Quindi non si declassa: si risponde 409 con una frase leggibile, che
+    # l'app mostra nella riga d'errore che ha gia'.
+    if content_type == "tv":
+        # Stessa regola del sito e dei film: segnare visto toglie dal
+        # "da vedere". ⚠️ Vale anche qui, dove il "da vedere" sta in
+        # un'altra tabella: senza questa riga una serie segnata vista
+        # resterebbe in lista e l'app accenderebbe i due pulsanti insieme,
+        # cioe' esattamente il difetto che si stava correggendo.
+        wl_serie = watchlist
+        if wl_serie is None and visto is True:
+            wl_serie = False
+
+        # ⚠️ Senza tmdb_id il tracking non si puo' nemmeno cercare. Se il
+        # pulsante premuto era "da vedere" e' un errore del chiamante e va
+        # detto; se era "visto", rifiutare tutto sarebbe peggio del
+        # problema: si salva il visto e il tracking resta com'e'.
+        if wl_serie is not None and not tmdb_id:
+            if watchlist is not None:
+                raise HTTPException(status_code=400,
+                                    detail="per le serie serve tmdb_id")
+            wl_serie = None
+
+        if wl_serie is not None:
+            try:
+                riga = get_series_tracking(utente["id"], int(tmdb_id))
+                stato_attuale = (dict(riga).get("status") if riga else None)
+
+                if wl_serie:
+                    if stato_attuale in ("watching", "completed"):
+                        raise HTTPException(
+                            status_code=409,
+                            detail=("Questa serie e' gia' fra quelle che stai "
+                                    "guardando: gestiscila da cosaguardo.com."))
+                    set_series_tracking(
+                        utente["id"], int(tmdb_id), titolo,
+                        status="watchlist", poster_url=(poster_url or ""))
+                elif stato_attuale == "watchlist":
+                    # Si cancella solo se era davvero in watchlist: una serie
+                    # "watching" o "completed" non si tocca da un pulsante
+                    # che dice un'altra cosa, altrimenti si perde la stagione.
+                    delete_series_tracking(utente["id"], int(tmdb_id))
+            except HTTPException:
+                raise
+            except Exception as e:
+                log.exception("api_raccolta_segna: tracking serie fallito: %s", e)
+                raise HTTPException(status_code=500, detail="salvataggio non riuscito")
+
+        # Gli altri due campi, se presenti, seguono la strada normale.
+        if visto is None and preferito is None:
+            stato = get_title_state(utente["id"], titolo, content_type)
+            return {
+                "titolo": titolo,
+                "content_type": content_type,
+                "visto": bool(stato["seen"]) if stato else False,
+                "preferito": (stato["preference"] == "liked") if stato else False,
+                "watchlist": _watchlist_attiva(utente["id"], titolo,
+                                               content_type, tmdb_id, stato),
+            }
+        watchlist = None   # gia' gestita sopra: non deve finire in uts
 
     # ⚠️ Tutto dentro il try, rilettura compresa. Prima la rilettura stava
     # fuori: quando falliva (get_title_state non era importata, quindi
@@ -6399,8 +6490,33 @@ def api_raccolta_segna(
         "content_type": content_type,
         "visto": bool(stato["seen"]) if stato else False,
         "preferito": (stato["preference"] == "liked") if stato else False,
-        "watchlist": bool(stato["watchlist"]) if stato else False,
+        # ⚠️ Per le serie la verita' sta nel tracking, non in
+        # user_title_state: la riga li' dentro non viene nemmeno scritta.
+        "watchlist": _watchlist_attiva(utente["id"], titolo, content_type, tmdb_id,
+                                       stato),
     }
+
+
+def _watchlist_attiva(uid: int, titolo: str, content_type: str,
+                      tmdb_id, stato) -> bool:
+    """Se questo titolo e' nella lista "da vedere".
+
+    Due sorgenti, perche' due meccanismi: i film stanno in
+    user_title_state.watchlist, le serie in user_series_tracking con
+    status='watchlist'. Chi chiama non deve sapere quale dei due.
+    """
+    if content_type == "tv":
+        if not tmdb_id:
+            return False
+        try:
+            riga = get_series_tracking(uid, int(tmdb_id))
+            return bool(riga) and dict(riga).get("status") == "watchlist"
+        except Exception:
+            return False
+    try:
+        return bool(stato["watchlist"]) if stato else False
+    except (IndexError, KeyError, TypeError):
+        return False
 
 
 @app.get("/api/v1/raccolta/stato", response_class=JSONResponse)
@@ -6408,17 +6524,23 @@ def api_raccolta_stato(
     request: Request,
     titolo: str = Query(...),
     content_type: str = Query("movie"),
+    tmdb_id: int = Query(None),
 ):
     """
     Stato di un singolo titolo, per mostrare i pulsanti gia' accesi quando si
     apre una scheda. Senza, l'utente segnerebbe due volte lo stesso film.
+
+    ⚠️ tmdb_id serve solo alle serie, la cui watchlist sta in un'altra
+    tabella indicizzata per id. Senza, la scheda di una serie mostrerebbe
+    "da vedere" sempre spento anche per una serie che e' in lista.
     """
     utente = _richiedi_utente(request)
-    stato = get_title_state(utente["id"], (titolo or "").strip(), content_type)
+    t = (titolo or "").strip()
+    stato = get_title_state(utente["id"], t, content_type)
     return {
         "visto":     bool(stato["seen"]) if stato else False,
         "preferito": (stato["preference"] == "liked") if stato else False,
-        "watchlist": bool(stato["watchlist"]) if stato else False,
+        "watchlist": _watchlist_attiva(utente["id"], t, content_type, tmdb_id, stato),
     }
 
 
