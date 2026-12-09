@@ -2974,6 +2974,16 @@ async function toggleFeedback(btn, type) {
             if (isNowSeen) {
                 btn.className = "detail-btn detail-btn-seen";
                 btn.innerHTML = `<i data-lucide="check-circle" style="width:15px;height:15px;stroke:currentColor;stroke-width:2;pointer-events:none;"></i> Già visto`;
+                // ⚠️ Il server ha appena tolto il titolo dalla watchlist:
+                // "visto" e "voglio vederlo" non valgono insieme. Qui si
+                // spegne anche quel pulsante, altrimenti resta acceso fino
+                // al prossimo caricamento e mostra uno stato che nel
+                // database non esiste piu'.
+                const wl = document.getElementById("btn-watchlist");
+                if (wl && wl.classList.contains("detail-btn-watchlist")) {
+                    wl.className = "detail-btn detail-btn-secondary";
+                    wl.innerHTML = `<i data-lucide="bookmark" style="width:15px;height:15px;stroke:currentColor;stroke-width:2;pointer-events:none;"></i> Voglio guardarlo`;
+                }
             } else {
                 btn.className = "detail-btn detail-btn-secondary";
                 btn.innerHTML = `<i data-lucide="eye" style="width:15px;height:15px;stroke:currentColor;stroke-width:2;pointer-events:none;"></i> Segna come visto`;

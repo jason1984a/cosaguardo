@@ -2505,11 +2505,21 @@ def save_feedback(request: Request, data: dict = Body(...)):
         current_seen = current_state["seen"] if current_state else 0
         new_seen = 0 if current_seen == 1 else 1
 
+        # ⚠️ "Visto" e "voglio vederlo" non possono valere insieme: segnando
+        # un titolo come visto esce dalla watchlist. Il contrario NO —
+        # togliere "visto" non lo rimette in lista, perche' significherebbe
+        # far ricomparire fra i titoli da guardare qualcosa che l'utente ha
+        # solo corretto per sbaglio.
+        #
+        # ⚠️ La regola sta QUI e non nel template o nell'app: la toccano il
+        # sito, l'app iOS e /api/v1/raccolta. Scritta tre volte, prima o poi
+        # una delle tre resta indietro.
         upsert_title_state(
             user_id=user_id,
             title=title,
             content_type=content_type,
-            seen=new_seen
+            seen=new_seen,
+            watchlist=(0 if new_seen == 1 else None),
         )
 
         return {"status": "ok", "seen": new_seen}
@@ -6365,11 +6375,19 @@ def api_raccolta_segna(
     # NameError) il salvataggio era gia' avvenuto ma la risposta era un 500,
     # e l'app tornava indietro su un dato che il server aveva invece scritto.
     try:
+        # Stessa regola del sito: segnare visto toglie dalla watchlist.
+        # ⚠️ Solo se il chiamante non ha detto esplicitamente il contrario
+        # nella stessa richiesta: se l'app manda visto=true E watchlist=true
+        # insieme, comanda cio' che ha scritto, non una regola implicita.
+        wl = None if watchlist is None else (1 if watchlist else 0)
+        if visto is True and watchlist is None:
+            wl = 0
+
         upsert_title_state(
             utente["id"], titolo, content_type,
             seen=(None if visto is None else (1 if visto else 0)),
             preference=preferenza,
-            watchlist=(None if watchlist is None else (1 if watchlist else 0)),
+            watchlist=wl,
         )
         stato = get_title_state(utente["id"], titolo, content_type)
     except Exception as e:
