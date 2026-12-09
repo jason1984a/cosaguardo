@@ -6301,6 +6301,16 @@ def api_raccolta(request: Request):
         log.warning("api_raccolta: preferiti falliti uid=%s: %s", uid, e)
         preferiti = []
 
+    # ⚠️ Solo i film. Le serie hanno la loro watchlist in
+    # user_series_tracking (stato 'watchlist'), che porta anche la stagione:
+    # mescolarle qui darebbe all'app due watchlist per lo stesso titolo.
+    try:
+        da_vedere = _enrich_titles_with_posters(
+            get_watchlist_titles_full(uid, content_type="movie"))
+    except Exception as e:
+        log.warning("api_raccolta: watchlist fallita uid=%s: %s", uid, e)
+        da_vedere = []
+
     def voce(d):
         return {
             "tmdb_id":      d.get("tmdb_id"),
@@ -6312,6 +6322,7 @@ def api_raccolta(request: Request):
     return {
         "visti":     [voce(d) for d in visti],
         "preferiti": [voce(d) for d in preferiti],
+        "watchlist": [voce(d) for d in da_vedere],
     }
 
 
@@ -6322,6 +6333,7 @@ def api_raccolta_segna(
     content_type: str = Body("movie", embed=True),
     visto: bool = Body(None, embed=True),
     preferito: bool = Body(None, embed=True),
+    watchlist: bool = Body(None, embed=True),
 ):
     """
     Segna o toglie visto e preferito.
@@ -6336,7 +6348,7 @@ def api_raccolta_segna(
         raise HTTPException(status_code=400, detail="titolo mancante")
     if content_type not in ("movie", "tv"):
         raise HTTPException(status_code=400, detail="content_type deve essere movie o tv")
-    if visto is None and preferito is None:
+    if visto is None and preferito is None and watchlist is None:
         raise HTTPException(status_code=400, detail="niente da modificare")
 
     # ⚠️ upsert_title_state tratta None come "non toccare", ed e' cio' che
@@ -6357,6 +6369,7 @@ def api_raccolta_segna(
             utente["id"], titolo, content_type,
             seen=(None if visto is None else (1 if visto else 0)),
             preference=preferenza,
+            watchlist=(None if watchlist is None else (1 if watchlist else 0)),
         )
         stato = get_title_state(utente["id"], titolo, content_type)
     except Exception as e:
@@ -6368,6 +6381,7 @@ def api_raccolta_segna(
         "content_type": content_type,
         "visto": bool(stato["seen"]) if stato else False,
         "preferito": (stato["preference"] == "liked") if stato else False,
+        "watchlist": bool(stato["watchlist"]) if stato else False,
     }
 
 
@@ -6386,6 +6400,7 @@ def api_raccolta_stato(
     return {
         "visto":     bool(stato["seen"]) if stato else False,
         "preferito": (stato["preference"] == "liked") if stato else False,
+        "watchlist": bool(stato["watchlist"]) if stato else False,
     }
 
 
