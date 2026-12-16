@@ -8321,6 +8321,109 @@ def dove_vedere_hub(request: Request, tipo: str = "", p: int = 1):
     )
 
 
+# ─── La frase-risposta e i dati strutturati di /dove-vedere/{slug} ─────────
+# ⚠️ UNA funzione sola per tutt'e tre le uscite: la frase in cima alla
+# pagina, l'elenco che si vede, e le "offers" del JSON-LD. Se la frase e lo
+# schema leggessero i provider per conto loro, il giorno in cui una delle due
+# strade cambia la pagina direbbe a parole una cosa e nei dati strutturati
+# un'altra — e nessuno se ne accorgerebbe, perche' i dati strutturati non si
+# vedono guardando la pagina. E' la stessa trappola di poster.py: due strade
+# per lo stesso dato non sono ridondanza, sono sicurezza falsa.
+_MESI_IT = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
+            "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre")
+
+
+def _elenco_it(nomi) -> str:
+    """['A','B','C'] -> 'A, B e C'. Un elenco separato da virgole non e' una
+    frase, e qui serve una frase: e' il punto di tutto il lavoro."""
+    nomi = [n for n in (nomi or []) if n]
+    if not nomi:
+        return ""
+    if len(nomi) == 1:
+        return nomi[0]
+    return "%s e %s" % (", ".join(nomi[:-1]), nomi[-1])
+
+
+def _disponibilita_streaming(titolo: str, providers) -> dict:
+    """Frase in italiano + offerte schema.org + elenco noleggio, dalla stessa
+    lettura dei provider.
+
+    ⚠️ Unisce `rent` e `buy`. Il template mostrava solo `rent` sotto
+    un'intestazione che dice "Noleggio o acquisto": `buy` veniva scaricato da
+    TMDb e buttato via. Tenerli separati qui vorrebbe dire far dire alla
+    frase una cosa diversa da quella che si legge sotto.
+
+    ⚠️ Nelle offers NON va il link. Quelli che abbiamo sono link affiliati,
+    marcati rel="sponsored" nell'HTML — nei dati strutturati quel marcatore
+    non esiste, e un affiliato dichiarato come URL ufficiale di un'offerta e'
+    una cosa che non si spiega bene a nessuno. Per chi legge lo schema la
+    parte che conta e' quale piattaforma e con che formula, non dove si
+    clicca.
+    """
+    providers = providers or {}
+    flatrate = [p for p in (providers.get("flatrate") or []) if p.get("name")]
+
+    # rent + buy, senza doppioni, nell'ordine in cui arrivano.
+    noleggio, visti = [], {p.get("name") for p in flatrate}
+    for p in (providers.get("rent") or []) + (providers.get("buy") or []):
+        nome = p.get("name")
+        if nome and nome not in visti:
+            visti.add(nome)
+            noleggio.append(p)
+
+    nomi_flat = [p["name"] for p in flatrate]
+    nomi_nol = [p["name"] for p in noleggio]
+
+    # ⚠️ Nessun accordo di genere: il soggetto e' un titolo, e "Succession e'
+    # incluso/inclusa" non si decide. "si puo' guardare" vale per tutti.
+    if nomi_flat and nomi_nol:
+        frase = ("%s si pu\u00f2 guardare con l'abbonamento a %s, oppure "
+                 "noleggiare o acquistare su %s." % (titolo, _elenco_it(nomi_flat),
+                                                     _elenco_it(nomi_nol)))
+    elif nomi_flat:
+        frase = "%s si pu\u00f2 guardare con l'abbonamento a %s." % (
+            titolo, _elenco_it(nomi_flat))
+    elif nomi_nol:
+        frase = "%s si pu\u00f2 noleggiare o acquistare su %s." % (
+            titolo, _elenco_it(nomi_nol))
+    else:
+        # ⚠️ Anche questa e' una risposta, non un buco: "non c'e'" e' esatta-
+        # mente cio' che sta cercando chi fa la domanda.
+        frase = ("%s al momento non \u00e8 disponibile su nessuna piattaforma "
+                 "di streaming in Italia." % titolo)
+
+    offerte = []
+    for gruppo, categoria in ((flatrate, "subscription"), (noleggio, "rental")):
+        for p in gruppo:
+            offerte.append({
+                "@type": "Offer",
+                "category": categoria,
+                "availability": "https://schema.org/InStock",
+                "seller": {"@type": "Organization", "name": p["name"]},
+            })
+
+    try:
+        from zoneinfo import ZoneInfo
+        from datetime import datetime as _dt
+        oggi = _dt.now(ZoneInfo("Europe/Rome"))
+    except Exception:
+        from datetime import datetime as _dt
+        oggi = _dt.utcnow()
+
+    # ⚠️ "Pagina aggiornata", non "disponibilita' verificata". get_detail_* ha
+    # una cache (24h in memoria, 7 giorni su DB): quello che e' vero oggi e'
+    # che la pagina e' stata costruita oggi, non che i cataloghi siano stati
+    # riletti oggi. Scrivere la seconda cosa sarebbe una freschezza che non
+    # abbiamo, ed e' il genere di dettaglio su cui una fonte si brucia.
+    return {
+        "frase": frase,
+        "offerte": offerte,
+        "noleggio": noleggio,
+        "aggiornata_il": oggi.strftime("%Y-%m-%d"),
+        "aggiornata_testo": "%d %s %d" % (oggi.day, _MESI_IT[oggi.month - 1], oggi.year),
+    }
+
+
 @app.get("/dove-vedere/{slug}", response_class=HTMLResponse)
 def dove_vedere_detail(request: Request, slug: str):
     """Pagina SEO dedicata: dove vedere {titolo} in streaming."""
@@ -8388,6 +8491,9 @@ def dove_vedere_detail(request: Request, slug: str):
             "detail": detail,
             "similar_titles": similar_titles,
             "season_bump": season_bump,
+            # Frase-risposta + offers dello schema, dalla stessa lettura.
+            "disp": _disponibilita_streaming(item["title"],
+                                             detail.get("providers")),
             # Link prova gratuita Prime (bounty 3 €) per la CTA
             "amazon_bounty_link": get_amazon_bounty_link("dove-vedere"),
         },

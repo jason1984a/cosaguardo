@@ -104,6 +104,23 @@
     border-radius: 999px;
     color: #a8c8ff;
 }
+/* La frase-risposta: e' la prima cosa che un assistente AI trova dopo il
+   titolo, e deve leggersi come un'affermazione compiuta anche strappata via
+   dal resto della pagina. */
+.dv-risposta {
+    font-size: 17px;
+    line-height: 1.5;
+    font-weight: 600;
+    color: #e8eefc;
+    margin: 0 0 14px;
+}
+.dv-risposta-data {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    margin-top: 6px;
+}
 .dv-overview {
     color: #cbd5e1;
     line-height: 1.55;
@@ -317,6 +334,14 @@
                 </button>
             </div>
 
+            {# ⚠️ Qui e non piu' in basso: un crawler di recupero converte la
+               pagina in testo e pesa quello che trova per primo. Prima di
+               questa riga c'erano ~110 parole di menu su un totale di 437. #}
+            <p class="dv-risposta">
+                {{ disp.frase }}
+                <span class="dv-risposta-data">Pagina aggiornata il {{ disp.aggiornata_testo }}</span>
+            </p>
+
             <div class="dv-info-meta">
                 <span><i data-lucide="film" style="width:13px;height:13px;stroke:currentColor;stroke-width:2.5;"></i> {{ _kind }}</span>
                 {% if item.year %}<span>{{ item.year }}</span>{% endif %}
@@ -360,7 +385,7 @@
         </div>
         {% endif %}
 
-        {% if detail.providers and (detail.providers.flatrate or detail.providers.rent) %}
+        {% if detail.providers and (detail.providers.flatrate or disp.noleggio) %}
 
             {% if detail.providers.flatrate %}
             <h3 style="font-size:15px;color:var(--muted);margin:0 0 10px;font-weight:700;">Incluso in abbonamento</h3>
@@ -391,10 +416,13 @@
             {% endif %}
             {% endif %}
 
-            {% if detail.providers.rent %}
+            {# disp.noleggio = rent + buy senza doppioni. Prima il ciclo
+               leggeva solo `rent` sotto un'intestazione che promette anche
+               l'acquisto: `buy` arrivava da TMDb e veniva buttato via. #}
+            {% if disp.noleggio %}
             <h3 style="font-size:15px;color:var(--muted);margin:0 0 10px;font-weight:700;">Noleggio o acquisto</h3>
             <div class="dv-providers">
-                {% for p in detail.providers.rent[:6] %}
+                {% for p in disp.noleggio[:6] %}
                 <a href="{{ p.link or detail.providers.link or '#' }}" target="_blank" rel="{{ 'sponsored' if p.is_affiliate else 'nofollow' }} noopener noreferrer" class="dv-provider"
                    data-cg-track="select_provider" data-cg-provider="{{ p.name }}" data-cg-title="{{ detail.title }}" data-cg-group="noleggio">
                     {% if p.logo_url %}<img src="{{ p.logo_url }}" alt="{{ p.name }}">{% endif %}
@@ -415,7 +443,7 @@
         {% endif %}
 
         {% set _aff = ((detail.providers.flatrate or []) | selectattr('is_affiliate') | list | length)
-                    + ((detail.providers.rent or []) | selectattr('is_affiliate') | list | length) if detail.providers else 0 %}
+                    + ((disp.noleggio or []) | selectattr('is_affiliate') | list | length) if detail.providers else 0 %}
         {% if _aff > 0 %}
         <p style="margin:16px 0 0;font-size:12px;line-height:1.55;color:#8b96b5;text-align:center;">
             Alcuni link verso le piattaforme sono affiliati: in qualit&agrave; di Affiliato Amazon,
@@ -464,7 +492,9 @@
 {
     "@context": "https://schema.org",
     "@type": "{{ 'TVSeries' if _is_tv else 'Movie' }}",
-    "name": "{{ item.title }}",
+    {# |tojson come la description qui sotto: un titolo con virgolette o
+       backslash dentro una stringa JSON scritta a mano la rompe. #}
+    "name": {{ item.title|tojson }},
     {% if item.year %}"datePublished": "{{ item.year }}",{% endif %}
     {% if detail.poster_url %}"image": "{{ detail.poster_url }}",{% endif %}
     {% if detail.overview %}"description": {{ detail.overview|tojson }},{% endif %}
@@ -478,6 +508,13 @@
         "ratingCount": {{ detail.vote_count or 100 }}
     },
     {% endif %}
+    {# ⚠️ Le offerte: la cosa per cui questa pagina esiste, e che fino al
+       16/12/2026 era l'unica a non stare nei dati strutturati. Arrivano
+       dalla stessa funzione che scrive la frase in cima, cosi' non possono
+       raccontare due storie diverse. Senza link: quelli che abbiamo sono
+       affiliati, e nello schema non esiste rel="sponsored". #}
+    {% if disp.offerte %}"offers": {{ disp.offerte|tojson }},{% endif %}
+    "dateModified": "{{ disp.aggiornata_il }}",
     "url": "https://cosaguardo.com/dove-vedere/{{ item.slug }}"
 }
 </script>
