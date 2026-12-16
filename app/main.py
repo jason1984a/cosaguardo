@@ -1150,6 +1150,9 @@ _UTM_MAX_LUNGHEZZA = 64    # tetto per ogni singolo valore
 # cresce mentre "meta" resta a zero, la risposta e' li'.
 _UTM_PARAMETRI_CLIC = ("fbclid", "gclid", "ttclid", "msclkid")
 
+# Importato qui e non dentro la funzione: _sorgente_ai gira su ogni GET.
+from urllib.parse import urlparse as _urlparse_ai
+
 _UTM_DDL = """
 CREATE TABLE IF NOT EXISTS utm_arrivi (
     giorno    TEXT    NOT NULL,
@@ -1219,6 +1222,91 @@ def _utm_chiave(request: Request):
         if q.get(par):
             return (f"({par})", "(senza utm)", "(senza utm)", "(senza utm)")
     return None
+
+
+# ─── Arrivi dagli assistenti AI ────────────────────────────────────────────
+# ChatGPT, Perplexity, Claude e simili non mandano UTM: mandano un Referer.
+# Finche' questo ramo non e' esistito, una visita arrivata da una risposta di
+# ChatGPT finiva in "(direct) / (none)" insieme a chi digita l'indirizzo a
+# mano — cioe' da nessuna parte. Stesso principio di "(fbclid)": contare il
+# caso che non ti aspetti e' quello che poi risponde alla domanda.
+#
+# ⚠️ QUESTO CONTEGGIO E' UN PAVIMENTO, NON IL TOTALE.
+# /film/{id}, /serie/{id} e le altre pagine in _CACHEABLE_PATH_PATTERNS
+# stanno nella cache di bordo di Cloudflare, e il Referer NON entra nella
+# chiave di cache: una visita su una scheda gia' calda viene servita dal
+# bordo e non arriva mai fin qui. Dall'origine non e' aggiustabile — per gli
+# annunci bastava tenere fuori dalla cache le URL con query string, qui non
+# c'e' nessuna query string da cui accorgersene. Il numero si legge come
+# minimo garantito e come andamento nel tempo, mai come conteggio esatto.
+#
+# ⚠️ Le chiavi sono HOST, non pezzi di stringa: un confronto "contiene
+# chatgpt.com" accetterebbe anche chatgpt.com.esempio.it.
+_AI_REFERER_HOST = {
+    "chatgpt.com":          "chatgpt",
+    "chat.openai.com":      "chatgpt",
+    "openai.com":           "chatgpt",
+    "perplexity.ai":        "perplexity",
+    "claude.ai":            "claude",
+    "gemini.google.com":    "gemini",
+    "copilot.microsoft.com": "copilot",
+    "grok.com":             "grok",
+    "x.ai":                 "grok",
+    "chat.mistral.ai":      "mistral",
+    "you.com":              "you",
+    "poe.com":              "poe",
+}
+
+# ⚠️ Solo famiglie, non percorsi interi. Sapere CHE COSA viene citato (quale
+# film) sarebbe piu' interessante, ma moltiplicherebbe le chiavi per il
+# numero di schede: _UTM_MAX_CHIAVI taglia a 500 e lo fa in silenzio. Con
+# otto sezioni e dodici sorgenti il tetto non si tocca. Quando il canale
+# avra' un volume leggibile si potra' allargare.
+_AI_SEZIONI_NOTE = ("film", "serie", "persona", "sport", "dove-vedere")
+
+
+def _ai_sezione(path: str) -> str:
+    """La famiglia di pagine su cui l'assistente ha mandato la visita."""
+    p = (path or "/").strip("/")
+    if not p:
+        return "(home)"
+    prima = p.split("/", 1)[0].lower()
+    if prima in _AI_SEZIONI_NOTE:
+        return prima
+    if prima.startswith("migliori-"):
+        return "migliori"
+    return "(altro)"
+
+
+def _sorgente_ai(request: Request):
+    """(sorgente, mezzo, campagna, contenuto) se la visita arriva da un
+    assistente AI, altrimenti None.
+
+    ⚠️ Va chiamata DOPO _utm_chiave, mai al posto suo. ChatGPT aggiunge da
+    solo ?utm_source=chatgpt.com a parte dei link che cita: quelle visite
+    sono gia' contate dal ramo utm_source, e contarle una seconda volta qui
+    sarebbe peggio che non contarle, perche' il doppio non si vede.
+
+    ⚠️ Non tocca la cache di bordo, al contrario di _utm_chiave. E' voluto:
+    quella funzione decide anche che cosa non va in cache, e far dipendere il
+    comportamento della cache da un header mandato dal browser aprirebbe un
+    secondo effetto, invisibile dal nome della funzione.
+    """
+    ref = request.headers.get("referer") or request.headers.get("referrer")
+    if not ref:
+        return None
+    try:
+        host = (_urlparse_ai(ref).hostname or "").lower()
+    except Exception:
+        # Un Referer malformato non deve poter sollevare niente: qui siamo
+        # dentro un contatore, e un contatore non rompe mai una pagina.
+        return None
+    if host.startswith("www."):
+        host = host[4:]
+    sorgente = _AI_REFERER_HOST.get(host)
+    if not sorgente:
+        return None
+    return (sorgente, "(ai)", _ai_sezione(request.url.path), "(senza utm)")
 
 
 def _utm_oggi() -> str:
@@ -1323,6 +1411,9 @@ async def utm_counter(request: Request, call_next):
         return await call_next(request)
 
     chiave = _utm_chiave(request)
+    if chiave is None:
+        # L'ordine e' la regola: la campagna vince sempre sul referer.
+        chiave = _sorgente_ai(request)
     response = await call_next(request)
     if chiave is None:
         return response
