@@ -8871,8 +8871,14 @@ _SITEMAP_TTL = 3600  # 1 ora
 def robots_txt():
     """
     robots.txt — istruzioni per i crawler. Strategia:
-    - BLOCCA AI scraper (GPTBot, ClaudeBot, ecc.) che pesano gratis senza
-      portare visite utente. Per loro Disallow: /.
+    - BLOCCA i crawler di ADDESTRAMENTO (GPTBot, ClaudeBot, CCBot, ecc.):
+      prendono il contenuto e non restituiscono niente.
+    - PERMETTE i crawler di RECUPERO (OAI-SearchBot, Claude-SearchBot,
+      PerplexityBot e i rispettivi *-User): scaricano la pagina perche' un
+      utente ha appena fatto una domanda, e la risposta porta il link.
+      ⚠️ Fino al 16/12/2026 erano trattati come gli altri, cioe' bloccati:
+      era l'unica cosa che teneva CosaGuardo fuori dalle risposte degli
+      assistenti. Vedi il commento esteso nel corpo del file.
     - BLOCCA SEO crawler aggressivi (Semrush, Ahrefs, MJ12, DotBot) che
       analizzano backlink senza aggiungere valore.
     - PERMETTI Googlebot, Bingbot e altri search engine utili (necessari per
@@ -8883,14 +8889,11 @@ def robots_txt():
     Nota: robots.txt è "raccomandato", non vincolante. I bot maleducati lo
     ignorano. Per quelli c'è il middleware UA-blocker in main.py.
     """
-    content = """# ─── AI training crawlers (no SEO value, just take) ─────────────────────
+    content = """# ─── Crawler AI di ADDESTRAMENTO: chiusi ────────────────────────────────
+# Prendono il contenuto per allenare un modello e non restituiscono
+# niente: nessun link, nessuna citazione, nessuna visita. Bloccarli non
+# costa traffico.
 User-agent: GPTBot
-Disallow: /
-
-User-agent: ChatGPT-User
-Disallow: /
-
-User-agent: OAI-SearchBot
 Disallow: /
 
 User-agent: anthropic-ai
@@ -8902,16 +8905,13 @@ Disallow: /
 User-agent: Claude-Web
 Disallow: /
 
+User-agent: Google-Extended
+Disallow: /
+
 User-agent: CCBot
 Disallow: /
 
 User-agent: cohere-ai
-Disallow: /
-
-User-agent: PerplexityBot
-Disallow: /
-
-User-agent: Perplexity-User
 Disallow: /
 
 User-agent: Meta-ExternalAgent
@@ -8937,6 +8937,54 @@ Disallow: /
 
 User-agent: Amazonbot
 Disallow: /
+
+# ─── Crawler AI di RECUPERO: aperti ─────────────────────────────────────
+# ⚠️ Non sono la stessa cosa di quelli qui sopra, e fino al 16/12/2026
+# erano trattati uguale — era l'unica cosa che teneva CosaGuardo fuori
+# dalle risposte degli assistenti. Questi scaricano la pagina PERCHE' un
+# utente ha appena fatto una domanda, e la risposta porta il link:
+# bloccarli non e' difendersi dallo scraping, e' rifiutare la visita.
+#
+# Tre ruoli per fornitore, da non confondere:
+#   OpenAI     GPTBot (addestramento) · OAI-SearchBot (indice di ricerca)
+#              · ChatGPT-User (legge la pagina su richiesta di un utente)
+#   Anthropic  ClaudeBot · Claude-SearchBot · Claude-User
+#   Perplexity  —        · PerplexityBot    · Perplexity-User
+#
+# ⚠️ ChatGPT-User e Perplexity-User, per ammissione dei loro stessi
+# produttori, non rispettano in modo affidabile questo file: per loro
+# quello che e' scritto qui vale poco. Conta per gli altri.
+#
+# ⚠️ Le esclusioni qui sotto RICALCANO _EDGE_PROTECTED_PREFIXES, non sono
+# una scelta editoriale: /film/, /serie/ e /persona/ passano solo da IT e
+# questi crawler leggono da datacenter americani. Permetterli li' vorrebbe
+# dire mandarli a sbattere contro un 403 a ogni richiesta, che e' peggio di
+# un divieto pulito. Sono anche la parte del sito tenuta fuori dalla
+# scansione dal 02/12 (vedi il commento piu' sotto): le pagine giuste su
+# cui mandarli sono /dove-vedere/, /migliori-* e /sport.
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: MistralAI-User
+Allow: /
+Disallow: /film/
+Disallow: /serie/
+Disallow: /persona/
+Disallow: /admin/
+Disallow: /api/
+Disallow: /static/sw.js
+Disallow: /tmdb-id
+Disallow: /watch-providers
+Disallow: /feedback
+Disallow: /profilo
+Disallow: /login
+Disallow: /register
+Disallow: /logout
+Disallow: /save-feedback
+Disallow: /home-picks
 
 # ─── SEO/marketing crawler aggressivi ───────────────────────────────────
 User-agent: SemrushBot
