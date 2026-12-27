@@ -315,11 +315,29 @@
     // passano al link — cosi' in Console si vede quale campagna installa.
     try {
         var q = new URLSearchParams(window.location.search);
-        var src = q.get('utm_source'), med = q.get('utm_medium'), cmp = q.get('utm_campaign');
-        if (src || med || cmp) {
+        var src = q.get('utm_source'), med = q.get('utm_medium'),
+            cmp = q.get('utm_campaign'), cnt = q.get('utm_content');
+
+        // ⚠️ utm_content e' il campo che distingue UNA CREATIVITA' dall'altra
+        // (locandina contro video), ed e' la domanda che decide dove va il
+        // budget. Ma i rapporti di acquisizione di Play riportano sorgente,
+        // mezzo e campagna: content non e' una loro dimensione. Passarlo e
+        // basta vorrebbe dire aspettare quattro giorni e scoprire che non
+        // compare da nessuna parte.
+        // Quindi si fa tutt'e due: lo si manda come utm_content (se un
+        // giorno Play lo mostrera', e' gia' li') E lo si innesta nella
+        // campagna, che Play mostra di sicuro. Il prezzo e' che in Console
+        // la campagna si legge "app_install__video-divano" invece di
+        // "app_install": e' voluto, ed e' cio' che rende leggibile il
+        // confronto.
+        var etichetta = cnt ? String(cnt).replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 32) : '';
+
+        if (src || med || cmp || cnt) {
+            var campagna = (cmp || 'install') + (etichetta ? '__' + etichetta : '');
             var ref = 'utm_source=' + (src || 'sito') +
                       '&utm_medium=' + (med || 'pagina_installa') +
-                      '&utm_campaign=' + (cmp || 'install');
+                      '&utm_campaign=' + campagna;
+            if (etichetta) ref += '&utm_content=' + etichetta;
             var a = document.getElementById('cg-play-link');
             if (a) a.href = 'https://play.google.com/store/apps/details?id=com.cosaguardo.app' +
                             '&referrer=' + encodeURIComponent(ref);
@@ -330,9 +348,13 @@
             // ⚠️ Apple lo tronca a 40 caratteri e accetta un insieme
             // ristretto di caratteri: si ripulisce qui, altrimenti la
             // campagna arriva spezzata o non arriva.
+            // ⚠️ Stessa etichetta anche qui, dentro i 40 caratteri che Apple
+            // concede: senza, il giorno in cui partira' l'ad set iOS le sue
+            // installazioni sarebbero indistinguibili fra loro esattamente
+            // come lo sono oggi quelle Android.
             var ios = document.getElementById('cg-appstore-link');
-            if (ios && cmp) {
-                var ct = String(cmp).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 40);
+            if (ios && (cmp || etichetta)) {
+                var ct = campagna.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 40);
                 if (ct) ios.href = 'https://apps.apple.com/it/app/id6825374970?ct=' + encodeURIComponent(ct);
             }
         }
