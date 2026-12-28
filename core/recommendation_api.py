@@ -2649,6 +2649,72 @@ PLATFORM_MAP = {
 }
 
 
+def cerca_persona_tmdb(nome: str) -> dict:
+    """
+    Risolve un nome ("Brad Pitt") sulla persona TMDb piu' rilevante.
+    Restituisce {"id": int, "nome": str} oppure {} se non la trova.
+
+    In cache come tutto il resto: i nomi che la gente scrive si ripetono
+    moltissimo, e questa e' una chiamata di rete come le altre.
+    """
+    nome = (nome or "").strip()
+    if not TMDB_API_KEY or len(nome) < 3:
+        return {}
+    return cached_call(f"persona:cerca:v1:{nome.lower()}",
+                       lambda: _cerca_persona_tmdb_uncached(nome)) or {}
+
+
+def _cerca_persona_tmdb_uncached(nome: str) -> dict:
+    try:
+        r = requests.get(
+            "https://api.themoviedb.org/3/search/person",
+            params={"api_key": TMDB_API_KEY, "query": nome,
+                    "language": "it-IT", "include_adult": "false"},
+            timeout=5,
+        )
+        for item in (r.json().get("results") or []):
+            if item.get("adult"):
+                continue
+            if item.get("id") and item.get("name"):
+                return {"id": item["id"], "nome": item["name"]}
+    except Exception:
+        pass
+    return {}
+
+
+def _risultati_persona_tv(persona_id: int, page: int = 1, limit: int = 20) -> dict:
+    """
+    Serie di una persona.
+
+    ⚠️ PERCHE' UNA STRADA SEPARATA DAI FILM. /discover/movie accetta
+    with_people, /discover/tv no: per le serie l'unica fonte sono i crediti
+    della persona (/person/{id}?append_to_response=tv_credits), che
+    get_person_detail recupera e tiene gia' in cache. Niente chiamata nuova,
+    ma nemmeno la possibilita' di combinare genere o piattaforma: la lista
+    e' quella, ordinata per popolarita'. Chi chiama deve dirlo all'utente.
+    """
+    dati = get_person_detail(persona_id) or {}
+    tutte = [t for t in (dati.get("tvs") or []) if t.get("tmdb_id") and t.get("poster_url")]
+    inizio = max(0, (page - 1) * limit)
+    fetta = tutte[inizio:inizio + limit]
+    return {
+        "results": [{
+            "tmdb_id":      t["tmdb_id"],
+            "title":        t.get("title") or "",
+            "poster_url":   t.get("poster_url") or "",
+            "backdrop_url": "",
+            "vote_average": t.get("vote") or 0,
+            "vote_count":   0,
+            "bayes_rating": None,
+            "release_date": t.get("year") or "",
+            "overview":     "",
+            "content_type": "tv",
+        } for t in fetta],
+        "total": len(tutte),
+        "page":  page,
+    }
+
+
 def _scopri_results_live(
     tipo: str = "film",
     genere: str = "",
@@ -2659,6 +2725,8 @@ def _scopri_results_live(
     page: int = 1,
     limit: int = 20,
     provider_id: int | None = None,
+    decennio: str = "",
+    persona_id: int | None = None,
 ) -> dict:
     """
     Risultati per la pagina /scopri con filtri combinabili.
@@ -2730,13 +2798,42 @@ def _scopri_results_live(
     date_field_gte = "first_air_date.gte" if is_tv else "primary_release_date.gte"
     date_field_lte = "first_air_date.lte" if is_tv else "primary_release_date.lte"
 
-    if anno == "recenti":
+    # ⚠️ Il decennio vince sul filtro "anno". Sono la stessa dimensione
+    # espressa in due modi: applicarli insieme darebbe un intervallo vuoto
+    # (uscito dopo il 2025 E prima del 1999).
+    decennio_inizio = 0
+    if decennio:
+        try:
+            decennio_inizio = int(str(decennio)[:4])
+        except (TypeError, ValueError):
+            decennio_inizio = 0
+        if not (1900 <= decennio_inizio <= 2100):
+            decennio_inizio = 0
+
+    if decennio_inizio:
+        params[date_field_gte] = f"{decennio_inizio}-01-01"
+        params[date_field_lte] = f"{decennio_inizio + 9}-12-31"
+        # Stessa asticella dei classici: un decennio chiuso e' un periodo
+        # storico, non il catalogo corrente, e senza soglia si riempie di
+        # titoli che nessuno ha visto.
+        params["vote_count.gte"] = max(params.get("vote_count.gte", 50), 200)
+    elif anno == "recenti":
         params[date_field_gte] = (today - datetime.timedelta(days=180)).isoformat()
     elif anno == "anno":
         params[date_field_gte] = (today - datetime.timedelta(days=365)).isoformat()
     elif anno == "classici":
         params[date_field_lte] = "2000-12-31"
         params["vote_count.gte"] = 200
+
+    # Persona (attore o regista). with_people prende sia il cast sia la
+    # troupe, quindi una sola chiave copre "con Brad Pitt" e "di Tarantino".
+    # ⚠️ Vale solo per i film: /discover/tv non ha with_people, e il lato
+    # serie passa da _risultati_persona_tv (vedi la nota li' sopra).
+    if persona_id and not is_tv:
+        params["with_people"] = int(persona_id)
+        # La filmografia di una persona e' un insieme piccolo: con la soglia
+        # ordinaria, sommata a un genere, resterebbe spesso vuota.
+        params["vote_count.gte"] = min(params.get("vote_count.gte", 50), 20)
 
     # Voto minimo. La soglia va a TMDb cosi' com'e'; il riequilibrio per
     # numero di voti (media bayesiana) avviene dopo, sui risultati.
@@ -2856,6 +2953,10 @@ def _scopri_copia(dati: dict) -> dict:
         "results": [dict(t) for t in (dati.get("results") or [])],
         "total":   dati.get("total", 0),
         "page":    dati.get("page", 1),
+        # ⚠️ Senza questa riga il nome risolto della persona veniva buttato
+        # via dalla copia e la pagina non poteva dire "con Brad Pitt".
+        "persona": dati.get("persona", ""),
+        "solo_persona": dati.get("solo_persona", False),
     }
 
 
@@ -2869,20 +2970,40 @@ def get_scopri_results(
     page: int = 1,
     limit: int = 20,
     provider_id: int | None = None,
+    decennio: str = "",
+    persona: str = "",
 ) -> dict:
     """
     Come _scopri_results_live, ma con una cache di tre ore davanti.
-    La firma e' identica: i chiamanti non cambiano.
+
+    `decennio` e' l'anno di inizio ("1990"); `persona` e' un NOME, che qui
+    viene risolto su TMDb. Chi chiama non deve sapere niente degli id.
+
+    In piu' rispetto a prima, la risposta puo' contenere:
+      persona        il nome canonico risolto ("brad pitt" -> "Brad Pitt")
+      solo_persona   True quando il filtro persona ha dovuto escludere gli
+                     altri filtri (serie TV: vedi _risultati_persona_tv)
     """
     import time as _t
     import datetime as _dt
 
+    persona_id = 0
+    persona_nome = ""
+    if persona:
+        trovata = cerca_persona_tmdb(persona)
+        if trovata:
+            persona_id = trovata.get("id") or 0
+            persona_nome = trovata.get("nome") or ""
+
     # ⚠️ La data fa parte della chiave. I filtri anno ("recenti", "anno")
     # sono relativi a OGGI: senza la data in chiave, una voce salvata ieri
     # risponderebbe a una domanda diversa da quella che le viene fatta.
+    # ⚠️ decennio e persona DEVONO stare nella chiave. Senza, due richieste
+    # diverse ("anni 90" e "anni 70") si leggerebbero la stessa voce salvata.
     chiave = (
         _dt.date.today().isoformat(),
         tipo, genere, mood, piattaforma, anno, voto, page, limit, provider_id,
+        decennio, persona_id,
     )
 
     adesso = _t.time()
@@ -2891,10 +3012,19 @@ def get_scopri_results(
         if voce and (adesso - voce["quando"]) < _SCOPRI_TTL:
             return _scopri_copia(voce["dati"])
 
-    dati = _scopri_results_live(
-        tipo=tipo, genere=genere, mood=mood, piattaforma=piattaforma,
-        anno=anno, voto=voto, page=page, limit=limit, provider_id=provider_id,
-    )
+    if persona_id and tipo == "serie":
+        # Le serie non si possono filtrare per persona su /discover: si passa
+        # dai crediti, che pero' non sanno combinare genere o piattaforma.
+        # Lo si dichiara con solo_persona invece di far finta di niente.
+        dati = _risultati_persona_tv(persona_id, page=page, limit=limit)
+        dati["solo_persona"] = bool(genere or mood or piattaforma or anno or voto or decennio)
+    else:
+        dati = _scopri_results_live(
+            tipo=tipo, genere=genere, mood=mood, piattaforma=piattaforma,
+            anno=anno, voto=voto, page=page, limit=limit, provider_id=provider_id,
+            decennio=decennio, persona_id=persona_id or None,
+        )
+    dati["persona"] = persona_nome
 
     # ⚠️ Non si mette in cache una risposta vuota. _scopri_results_live
     # restituisce {"results": []} anche quando TMDb e' irraggiungibile o va in

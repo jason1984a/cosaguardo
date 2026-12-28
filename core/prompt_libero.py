@@ -62,8 +62,8 @@ TIPI_VALIDI = {"film", "serie"}
 # L'ordine conta solo dove due voci potrebbero accavallarsi: vince la prima.
 
 _GENERI = [
-    ("azione",       r"azione|action|sparatorie|combattiment\w*|arti marziali|botte da orbi"),
-    ("avventura",    r"avventur\w*|esplorazion\w*|tesori"),
+    ("azione",       r"azione|action|supereroi?|supereroistic\w|sparatorie|combattiment\w*|arti marziali|botte da orbi"),
+    ("avventura",    r"avventur\w*|esplorazion\w*|tesori|pirat[ai]|naufrag\w|giungla"),
     ("animazione",   r"animazione|animat\w|cartoni|cartone|anime|disegnat\w"),
     ("commedia",     r"commedi\w|comic\w|divertent\w|rid(?:ere|o)\b|farsesc\w|demenzial\w|sitcom"),
     ("crimine",      r"crimine|criminal\w*|polizies\w\w|gangster|mafia|malavita|crime|rapine|detective"),
@@ -74,7 +74,7 @@ _GENERI = [
     ("mistero",      r"mister\w+|giall[oiae]\b|enigm\w+|indagin\w"),
     ("romantico",    r"romantic\w+|sentimental\w|storia d'amore|storie d'amore|rosa"),
     ("fantascienza", r"fantascienz\w|fantascientific\w|sci-?fi|spazial\w|nello spazio|alien\w|distopic\w|distopia|robot|cyberpunk|viaggi nel tempo"),
-    ("thriller",     r"thriller|suspense"),
+    ("thriller",     r"thriller|suspense|spionaggio|spie\b|complott\w"),
     ("guerra",       r"guerra|bellic\w|militar\w|soldati|trincea"),
     ("western",      r"western|far west|cowboy\w*"),
 ]
@@ -91,7 +91,7 @@ _MOOD = [
 
 _PIATTAFORME = [
     ("netflix",   r"netflix|netlix|nextflix"),
-    ("prime",     r"prime video|amazon prime|amazon|primevideo"),
+    ("prime",     r"prime video|amazon prime|amazon|primevideo|\bprime\b"),
     ("disney",    r"disney ?\+?|disney plus"),
     ("apple",     r"apple ?tv ?\+?|appletv|apple"),
     ("paramount", r"paramount ?\+?|paramount plus"),
@@ -120,9 +120,27 @@ _TIPI = [
 # mezza richiesta in un titolo inesistente.
 _MARCATORI_SEME = r"(?:tipo|simil[ei] a|sullo stile di|nello stile di|stile di|sulla falsariga di|che ricord[ia]|che assomigli[a]? a|sul genere di|alla\b(?= [A-Z]))"
 
+# Marcatori DEBOLI di titolo. "come" compare in troppe frasi normali
+# ("qualcosa come un thriller") per fidarsi del solo marcatore, ma "un film
+# sui pirati come Hook" e' esattamente il modo in cui la gente cita un
+# riferimento. Soluzione: si estrae lo stesso e si lascia decidere a TMDb -
+# se il titolo esiste e' un riferimento, se non esiste si ignora senza
+# rifiutare la richiesta.
+_MARCATORI_SEME_DEBOLI = r"(?:come|alla maniera di|in stile)"
+
+
 # Marcatori di persona. In v1 vengono solo catturati e dichiarati: il motore
 # non sa ancora filtrare per cast o regia.
-_MARCATORI_PERSONA = r"(?:con|interpretat\w da|recitat\w da|diretto da|del regista|di regia di)"
+_MARCATORI_PERSONA = r"(?:con|interpretat\w da|recitat\w da|dirett\w da|del regista|di regia di|\bdi)"
+
+# Dopo "di" una maiuscola non e' per forza una persona: "film di Natale",
+# "film di Guerra". Questi restano fuori; per tutto il resto decide TMDb,
+# che se non trova nessuno lo dichiara invece di filtrare a vuoto.
+_NON_PERSONE = {
+    "natale", "guerra", "paura", "azione", "avventura", "fantascienza",
+    "supereroi", "mafia", "spionaggio", "animazione", "pasqua", "halloween",
+    "zombie", "vampiri", "pirati", "spie", "magia", "viaggi",
+}
 
 # Parole che chiudono un titolo quando segue un altro pezzo di frase.
 _STOP_TITOLO = r"\s+(?:ma|pero|però|anche|con|su|che|senza|niente|magari|oppure|piu|più|meno|non)\s+"
@@ -168,12 +186,38 @@ def _estrai_titoli(testo: str) -> list:
     return fuori[:6]
 
 
+def _e_solo_vocabolario(frammento: str) -> bool:
+    """Vero se il frammento e' fatto di parole che conosciamo gia' come
+    filtri: allora non e' un titolo ("come un thriller"), e va scartato."""
+    b = " " + frammento.lower() + " "
+    return bool(_primo(_GENERI, b) or _primo(_MOOD, b) or _primo(_PIATTAFORME, b)
+                or _primo(_ANNI, b) or _primo(_VOTI, b) or _primo(_TIPI, b))
+
+
+def _estrai_titoli_deboli(testo: str) -> list:
+    """Candidati titolo introdotti da un marcatore debole, da verificare."""
+    fuori = []
+    for m in re.finditer(_MARCATORI_SEME_DEBOLI + r"\s+(.{2,70})", testo, re.IGNORECASE):
+        coda = re.split(_STOP_TITOLO, m.group(1), maxsplit=1, flags=re.IGNORECASE)[0]
+        coda = coda.strip(" .,;:!?\"'-")
+        if len(coda) >= 3 and not coda.isdigit() and not _e_solo_vocabolario(coda):
+            fuori.append(coda)
+    visti, pulito = set(), []
+    for t in fuori:
+        if t.lower() not in visti:
+            visti.add(t.lower())
+            pulito.append(t)
+    return pulito[:3]
+
+
 def _estrai_persone(testo: str) -> list:
     """Nomi propri introdotti da 'con', 'diretto da' e simili."""
     persone = []
     for m in re.finditer(_MARCATORI_PERSONA + r"\s+((?:[A-Z][\w'\-]+(?:\s+(?:de|di|van|von|del|della|la|le)\b)?\s*){1,3})", testo):
         nome = m.group(1).strip(" .,;:!?\"'-")
-        if len(nome) >= 3 and " " in nome or len(nome) >= 5:
+        if nome.lower() in _NON_PERSONE:
+            continue
+        if (len(nome) >= 3 and " " in nome) or len(nome) >= 5:
             persone.append(nome)
     visti, fuori = set(), []
     for p in persone:
@@ -184,11 +228,34 @@ def _estrai_persone(testo: str) -> list:
     return fuori[:3]
 
 
+# Decennio: l'anno di inizio. Il motore sa fare un intervallo chiuso, quindi
+# "anni 90" non e' piu' costretto a diventare "classici" (= tutto il
+# pre-2001), che e' il motivo per cui una richiesta sugli anni 90 restituiva
+# anche il 1946.
+_DECENNI = [
+    ("1950", r"anni ?'?50\b|anni cinquanta"),
+    ("1960", r"anni ?'?60\b|anni sessanta"),
+    ("1970", r"anni ?'?70\b|anni settanta"),
+    ("1980", r"anni ?'?80\b|anni ottanta"),
+    ("1990", r"anni ?'?90\b|anni novanta"),
+    ("2000", r"anni ?2000\b|anni zero|primi anni duemila|anni duemila"),
+    ("2010", r"anni ?2010\b|anni dieci"),
+]
+
+
+def etichetta_decennio(decennio: str) -> str:
+    """"1990" -> "anni 90"; "2000" -> "anni 2000"."""
+    d = str(decennio or "")
+    if len(d) != 4:
+        return ""
+    return "anni " + (d[2:] if d.startswith("19") else d)
+
+
 def _vuoto(fonte: str = "diretto") -> dict:
     return {
         "capito": False, "fuori_tema": True, "fonte": fonte,
         "tipo": "", "genere": "", "mood": "", "piattaforma": "",
-        "anno": "", "voto": "", "titoli": [], "persone": [],
+        "anno": "", "decennio": "", "voto": "", "titoli": [], "titoli_forse": [], "persone": [],
         "prova_come_titolo": False,
     }
 
@@ -224,7 +291,11 @@ def interpreta(testo: str) -> dict:
 
     # "prime" da solo e' insidioso: "le prime stagioni", "le prime puntate".
     piattaforma = _primo(_PIATTAFORME, basso)
-    if piattaforma == "prime" and not re.search(r"prime video|amazon|primevideo", basso):
+    # "prime" da solo vale come piattaforma se e' introdotto da su/sul/sulla
+    # ("un film su Prime"), che e' come la gente lo dice davvero. Resta fuori
+    # quando e' l'aggettivo: "le prime stagioni", "le prime puntate".
+    if piattaforma == "prime" and not re.search(
+            r"prime video|amazon|primevideo|su[lla]{0,3} prime(?![a-z])", basso):
         piattaforma = ""
 
     dati = {
@@ -236,17 +307,25 @@ def interpreta(testo: str) -> dict:
         "mood": mood,
         "piattaforma": piattaforma,
         "anno": _primo(_ANNI, basso),
+        "decennio": _primo(_DECENNI, basso),
         "voto": _primo(_VOTI, basso),
         "titoli": _estrai_titoli(testo),
+        "titoli_forse": [],
         "persone": _estrai_persone(testo),
         "prova_come_titolo": False,
     }
+
+    if dati["decennio"]:
+        dati["anno"] = ""
+
+    if not dati["titoli"]:
+        dati["titoli_forse"] = _estrai_titoli_deboli(testo)
 
     # Capito = c'e' almeno un filtro vero o un titolo di riferimento. Il solo
     # "tipo" non basta: "un film" da solo non e' una ricerca, e' una categoria.
     dati["capito"] = bool(
         dati["genere"] or dati["mood"] or dati["piattaforma"]
-        or dati["anno"] or dati["voto"] or dati["titoli"]
+        or dati["anno"] or dati["decennio"] or dati["voto"] or dati["titoli"]
     )
 
     if not dati["capito"]:
@@ -388,8 +467,10 @@ def valida_estratto(grezzo: dict, fonte: str = "ai") -> dict:
         "mood": _str("mood", MOOD_VALIDI),
         "piattaforma": _str("piattaforma", PIATTAFORME_VALIDE),
         "anno": _str("anno", ANNI_VALIDI),
+        "decennio": "",
         "voto": _str("voto", VOTI_VALIDI),
         "titoli": _lista("titoli", 6, 70),
+        "titoli_forse": [],
         "persone": _lista("persone", 3, 50),
         "prova_come_titolo": False,
     }
@@ -461,12 +542,16 @@ def descrivi(dati: dict) -> str:
         pezzi.append(_ETICHETTE_GENERE[dati["genere"]][g])
     elif dati.get("mood"):
         pezzi.append(_ETICHETTE_MOOD[dati["mood"]][g])
-    if dati.get("anno"):
+    if dati.get("decennio"):
+        pezzi.append("degli " + etichetta_decennio(dati["decennio"]))
+    elif dati.get("anno"):
         pezzi.append(_ETICHETTE_ANNO[dati["anno"]][g])
     if dati.get("voto"):
         pezzi.append(_ETICHETTE_VOTO[dati["voto"]][g])
     if dati.get("piattaforma"):
         pezzi.append("su " + _ETICHETTE_PIATTAFORMA[dati["piattaforma"]])
+    if dati.get("persona"):
+        pezzi.append("con " + dati["persona"])
     return " ".join(pezzi)
 
 

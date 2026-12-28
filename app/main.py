@@ -9883,32 +9883,57 @@ def scopri(
     voto:        str = "",
     page:        int = 1,
     da:          str = "",
+    decennio:    str = "",
+    persona:     str = "",
 ):
-    has_filters = any([genere, mood, piattaforma, anno, voto])
+    has_filters = any([genere, mood, piattaforma, anno, voto, decennio, persona])
 
     # ⚠️ Chi arriva da /cerca-libero ha scritto una frase e si e' visto
     # ricaricare una pagina di filtri: senza una conferma non sa se e' stato
     # capito. La frase la costruisce descrivi() dai soli filtri che sono gia'
-    # arrivati qui dentro, quindi nessun testo scritto dall'utente - e
-    # nessun testo prodotto dall'AI - puo' finire in pagina per questa via.
+    # arrivati qui dentro, piu' il nome di persona COME TMDb LO HA RISOLTO:
+    # nessun testo scritto dall'utente, e nessun testo prodotto dall'AI, puo'
+    # finire in pagina per questa via.
     frase_prompt = ""
-    if da == "prompt" and has_filters:
-        frase_prompt = descrivi({
-            "tipo": tipo, "genere": genere, "mood": mood,
-            "piattaforma": piattaforma, "anno": anno, "voto": voto,
-            "titoli": [],
-        })
+    nota_prompt = ""
 
     if has_filters:
         # Modalità filtrata — griglia paginata
         data = get_scopri_results(
             tipo=tipo, genere=genere, mood=mood,
-            piattaforma=piattaforma, anno=anno, voto=voto, page=page
+            piattaforma=piattaforma, anno=anno, voto=voto, page=page,
+            decennio=decennio, persona=persona,
         )
         strips = []
         results = data["results"]
         has_next = (page * 20) < data["total"]
         has_prev = page > 1
+
+        if da == "prompt":
+            frase_prompt = descrivi({
+                "tipo": tipo, "genere": genere, "mood": mood,
+                "piattaforma": piattaforma, "anno": anno, "decennio": decennio,
+                "voto": voto, "persona": data.get("persona", ""), "titoli": [],
+            })
+
+            note = []
+            # Un nome chiesto e non trovato: va detto, altrimenti la persona
+            # crede di aver filtrato per quell'attore e sta guardando altro.
+            if persona and not data.get("persona"):
+                note.append("Non ho trovato nessun attore o regista di nome «%s», "
+                            "quindi ho cercato senza quel filtro." % persona[:40])
+            # Serie + persona: /discover/tv non sa filtrare per persona, si
+            # passa dai crediti e gli altri filtri cadono. Vedi
+            # _risultati_persona_tv in core/recommendation_api.py.
+            if data.get("solo_persona"):
+                note.append("Sulle serie posso filtrare per persona oppure per "
+                            "genere e piattaforma, non per entrambi: qui ho tenuto la persona.")
+            # "Classici" resta un secchio grosso: lo si dichiara solo quando
+            # e' davvero quello il filtro usato, non quando c'e' un decennio.
+            if anno == "classici" and not decennio:
+                note.append("Per ora «classici» vuol dire tutto quello che è uscito "
+                            "prima del 2001: per un decennio preciso scrivi «anni 90».")
+            nota_prompt = " ".join(note)
     else:
         # Modalità home — strip per genere (cached)
         strips  = get_strips_cached(tipo=tipo)
@@ -9947,6 +9972,9 @@ def scopri(
             "anno":        anno,
             "voto":        voto,
             "frase_prompt": frase_prompt,
+            "nota_prompt":  nota_prompt,
+            "decennio":     decennio,
+            "persona":      persona,
             "seo_title":   seo_title,
             "seo_desc":    seo_desc,
             "meta_robots": meta_robots,
@@ -10040,14 +10068,12 @@ def _pl_interpreta_con_cache(testo: str) -> dict | None:
 
 
 @app.get("/cerca-libero", response_class=HTMLResponse)
-def cerca_libero(request: Request, q: str = "", conferma: int = 0):
+def cerca_libero(request: Request, q: str = ""):
     contesto = {
         "request": request,
         "q": q,
         "capito": "",
         "errore": "",
-        "avviso_persone": [],
-        "destinazione": "",
         "esempi": [
             "una serie thriller recente su Netflix",
             "qualcosa che mi faccia ridere, niente di impegnativo",
@@ -10074,6 +10100,21 @@ def cerca_libero(request: Request, q: str = "", conferma: int = 0):
             dati["capito"] = True
             dati["fuori_tema"] = False
 
+    # ⚠️ Titoli introdotti da un marcatore debole ("un film sui pirati COME
+    # Hook"): "come" da solo non basta a dire che segue un titolo, quindi
+    # decide TMDb. Se il titolo esiste diventa un riferimento vero, se non
+    # esiste si lascia perdere senza rifiutare il resto della richiesta.
+    if dati.get("titoli_forse") and not dati["titoli"]:
+        confermati = []
+        for candidato in dati["titoli_forse"][:3]:
+            trovato = _pl_risolvi_come_titolo(candidato, dati["tipo"])
+            if trovato:
+                confermati.append(trovato)
+        if confermati:
+            dati["titoli"] = confermati
+            dati["capito"] = True
+            dati["fuori_tema"] = False
+
     if not dati["capito"]:
         # Strato 2: solo per le frasi che il vocabolario non ha agganciato.
         if not _rate_limited(_real_client_ip(request)):
@@ -10093,16 +10134,6 @@ def cerca_libero(request: Request, q: str = "", conferma: int = 0):
 
     contesto["capito"] = descrivi(dati)
 
-    # ⚠️ Il motore non sa ancora filtrare per attore o regista. Se un nome
-    # c'e', NON lo si ignora in silenzio: si dice che verra' ignorato e si
-    # chiede conferma. Un risultato sbagliato senza spiegazione e' peggio di
-    # un limite dichiarato.
-    if dati["persone"] and not conferma:
-        contesto["avviso_persone"] = dati["persone"]
-        return templates.TemplateResponse(
-            request=request, name="cerca_libero.html", context=contesto
-        )
-
     from urllib.parse import urlencode as _pl_urlencode
 
     if dati["titoli"]:
@@ -10112,9 +10143,13 @@ def cerca_libero(request: Request, q: str = "", conferma: int = 0):
         destinazione = "/recommend?" + _pl_urlencode(parametri)
     else:
         parametri = {"tipo": dati["tipo"] or "film"}
-        for campo in ("genere", "mood", "piattaforma", "anno", "voto"):
-            if dati[campo]:
+        for campo in ("genere", "mood", "piattaforma", "anno", "decennio", "voto"):
+            if dati.get(campo):
                 parametri[campo] = dati[campo]
+        # Un solo nome: il motore filtra per una persona alla volta, e
+        # prometterne due darebbe un insieme quasi sempre vuoto.
+        if dati.get("persone"):
+            parametri["persona"] = dati["persone"][0]
         # da=prompt fa comparire su /scopri la riga "ho capito questo".
         parametri["da"] = "prompt"
         destinazione = "/scopri?" + _pl_urlencode(parametri)

@@ -56,13 +56,6 @@
 
 .cl-avviso { margin-top: 22px; padding: 16px 18px; border-radius: 14px; line-height: 1.55; font-size: 15px; }
 .cl-avviso-no { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.14); color: var(--text); }
-.cl-avviso-ok { background: rgba(110,168,254,.09); border: 1px solid rgba(110,168,254,.3); color: var(--text); }
-.cl-avviso strong { font-weight: 700; }
-.cl-avviso-cta {
-    display: inline-flex; align-items: center; gap: 6px; margin-top: 14px;
-    padding: 10px 18px; background: linear-gradient(135deg, #6ea8fe, #a78bfa);
-    color: #08101f; text-decoration: none; font-weight: 700; font-size: 14px; border-radius: 999px;
-}
 
 @media (max-width: 520px) {
     .cl-page { padding: 32px 14px 48px; }
@@ -95,24 +88,6 @@
 
     {% if errore %}
     <div class="cl-avviso cl-avviso-no">{{ errore }}</div>
-    {% endif %}
-
-    {# Il motore non sa ancora filtrare per attore o regista: lo si dichiara
-       invece di restituire in silenzio un risultato che non c'entra. #}
-    {% if avviso_persone %}
-    <div class="cl-avviso cl-avviso-ok">
-        Ho capito che cerchi <strong>{{ capito }}</strong>.
-        Non so ancora filtrare per attore o regista, quindi
-        {% if avviso_persone|length == 1 %}il nome{% else %}i nomi{% endif %}
-        <strong>{{ avviso_persone|join(', ') }}</strong>
-        {% if avviso_persone|length == 1 %}non verrà usato{% else %}non verranno usati{% endif %}
-        nella ricerca.
-        <br>
-        <a class="cl-avviso-cta" href="/cerca-libero?q={{ q|urlencode }}&amp;conferma=1">
-            Cerca lo stesso
-            <i data-lucide="arrow-right" style="width:14px;height:14px;stroke:currentColor;stroke-width:2.5;"></i>
-        </a>
-    </div>
     {% endif %}
 
     <div class="cl-esempi">

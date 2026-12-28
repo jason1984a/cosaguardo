@@ -36,9 +36,9 @@
         <div class="scopri-header-actions">
             <!-- Toggle tipo -->
             <div class="scopri-tipo-toggle">
-                <a href="/scopri?tipo=film{% if genere %}&genere={{ genere }}{% endif %}{% if mood %}&mood={{ mood }}{% endif %}{% if piattaforma %}&piattaforma={{ piattaforma }}{% endif %}{% if anno %}&anno={{ anno }}{% endif %}{% if voto %}&voto={{ voto }}{% endif %}"
+                <a href="/scopri?tipo=film{% if genere %}&genere={{ genere }}{% endif %}{% if mood %}&mood={{ mood }}{% endif %}{% if piattaforma %}&piattaforma={{ piattaforma }}{% endif %}{% if anno %}&anno={{ anno }}{% endif %}{% if voto %}&voto={{ voto }}{% endif %}{% if decennio %}&decennio={{ decennio }}{% endif %}{% if persona %}&persona={{ persona|urlencode }}{% endif %}"
                    class="tipo-btn {% if tipo == 'film' %}active{% endif %}">🎬 Film</a>
-                <a href="/scopri?tipo=serie{% if genere %}&genere={{ genere }}{% endif %}{% if mood %}&mood={{ mood }}{% endif %}{% if piattaforma %}&piattaforma={{ piattaforma }}{% endif %}{% if anno %}&anno={{ anno }}{% endif %}{% if voto %}&voto={{ voto }}{% endif %}"
+                <a href="/scopri?tipo=serie{% if genere %}&genere={{ genere }}{% endif %}{% if mood %}&mood={{ mood }}{% endif %}{% if piattaforma %}&piattaforma={{ piattaforma }}{% endif %}{% if anno %}&anno={{ anno }}{% endif %}{% if voto %}&voto={{ voto }}{% endif %}{% if decennio %}&decennio={{ decennio }}{% endif %}{% if persona %}&persona={{ persona|urlencode }}{% endif %}"
                    class="tipo-btn {% if tipo == 'serie' %}active{% endif %}">📺 Serie</a>
             </div>
             <!-- Filtri toggle -->
@@ -61,6 +61,7 @@
         </span>
         <span>Ho letto la tua richiesta e ho cercato <strong>{{ frase_prompt }}</strong>.</span>
         <a href="/cerca-libero" class="scopri-letto-altro">Chiedi altro</a>
+        {% if nota_prompt %}<span class="scopri-letto-nota">{{ nota_prompt }}</span>{% endif %}
     </div>
     {% endif %}
 
@@ -68,6 +69,8 @@
     <div class="scopri-filters-panel" id="filters-panel" style="{% if not has_filters %}display:none;{% endif %}">
         <form method="get" action="/scopri" id="scopri-form">
             <input type="hidden" name="tipo" value="{{ tipo }}">
+            {% if decennio %}<input type="hidden" name="decennio" value="{{ decennio }}">{% endif %}
+            {% if persona %}<input type="hidden" name="persona" value="{{ persona }}">{% endif %}
 
             <div class="scopri-filter-row">
                 <div class="scopri-filter-group">
@@ -281,7 +284,7 @@
     <!-- PAGINAZIONE -->
     <div class="scopri-pagination">
         {% if has_prev %}
-        <a href="/scopri?tipo={{ tipo }}&genere={{ genere }}&mood={{ mood }}&piattaforma={{ piattaforma }}&anno={{ anno }}&voto={{ voto }}&page={{ page - 1 }}"
+        <a href="/scopri?tipo={{ tipo }}&genere={{ genere }}&mood={{ mood }}&piattaforma={{ piattaforma }}&anno={{ anno }}&voto={{ voto }}{% if decennio %}&decennio={{ decennio }}{% endif %}{% if persona %}&persona={{ persona|urlencode }}{% endif %}&page={{ page - 1 }}"
            class="scopri-page-btn">
             <i data-lucide="arrow-left" style="width:14px;height:14px;stroke:currentColor;stroke-width:2;"></i>
             Precedente
@@ -289,7 +292,7 @@
         {% endif %}
         <span class="scopri-page-info">Pagina {{ page }}</span>
         {% if has_next %}
-        <a href="/scopri?tipo={{ tipo }}&genere={{ genere }}&mood={{ mood }}&piattaforma={{ piattaforma }}&anno={{ anno }}&voto={{ voto }}&page={{ page + 1 }}"
+        <a href="/scopri?tipo={{ tipo }}&genere={{ genere }}&mood={{ mood }}&piattaforma={{ piattaforma }}&anno={{ anno }}&voto={{ voto }}{% if decennio %}&decennio={{ decennio }}{% endif %}{% if persona %}&persona={{ persona|urlencode }}{% endif %}&page={{ page + 1 }}"
            class="scopri-page-btn">
             Successiva
             <i data-lucide="arrow-right" style="width:14px;height:14px;stroke:currentColor;stroke-width:2;"></i>
@@ -414,6 +417,12 @@
     opacity: .85;
 }
 .scopri-letto-altro:hover { opacity: 1; text-decoration: underline; }
+.scopri-letto-nota {
+    flex: 1 0 100%;
+    margin-top: 2px;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
 @media (max-width: 640px) {
     .scopri-letto-altro { margin-left: 0; }
 }
