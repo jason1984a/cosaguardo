@@ -10023,6 +10023,37 @@ def _pl_primo_titolo(elenco) -> str:
     return ""
 
 
+def _pl_appaiati(chiesto: str, trovato: str) -> bool:
+    """
+    Il titolo che TMDb ha restituito e' davvero quello che e' stato scritto?
+
+    ⚠️ SERVE PERCHE' TMDb RISPONDE QUASI SEMPRE QUALCOSA. Cercando "film
+    italiani" restituisce "Italiani brava gente": prendendolo per buono il
+    sito risponderebbe con i film simili a QUELLO, con l'aria di aver capito.
+    Un risultato sbagliato detto con sicurezza e' peggio di un rifiuto.
+
+    Regola: uno dei due deve contenere l'altro, a punteggiatura e accenti
+    ignorati. "Il Signore degli Anelli" accetta "Il Signore degli Anelli -
+    La Compagnia dell'Anello"; "film italiani" non accetta niente.
+    """
+    # ⚠️ `re` NON e' importato a livello di modulo in questo file (solo
+    # dentro singole funzioni, e con alias). Senza questa riga qui dentro
+    # sarebbe NameError — e siccome il chiamante lo cattura, la ricerca per
+    # titolo nudo si romperebbe in silenzio.
+    import re
+    import unicodedata as _u
+
+    def _piatto(x: str) -> str:
+        x = _u.normalize("NFKD", (x or "").lower()).encode("ascii", "ignore").decode("ascii")
+        x = re.sub(r"[^a-z0-9]+", " ", x)
+        return re.sub(r"\s+", " ", x).strip()
+
+    a, b = _piatto(chiesto), _piatto(trovato)
+    if len(a) < 2 or len(b) < 2:
+        return False
+    return a in b or b in a
+
+
 def _pl_risolvi_come_titolo(testo: str, tipo: str) -> str:
     """
     Testo breve senza agganci nel vocabolario: puo' essere un titolo scritto
@@ -10031,12 +10062,20 @@ def _pl_risolvi_come_titolo(testo: str, tipo: str) -> str:
     argomenti vietati da mantenere a mano.
     """
     try:
+        candidati = []
         if tipo == "serie":
-            return _pl_primo_titolo(search_tv_series(testo, limit=3))
-        trovato = _pl_primo_titolo(search_movies_fast(testo, limit=3))
-        if not trovato:
-            trovato = _pl_primo_titolo(search_tv_series(testo, limit=3))
-        return trovato
+            candidati = search_tv_series(testo, limit=3) or []
+        else:
+            candidati = (search_movies_fast(testo, limit=3) or [])
+            if not candidati:
+                candidati = search_tv_series(testo, limit=3) or []
+        # Si guardano i primi tre, non solo il primo: il titolo giusto a
+        # volte e' secondo, e la verifica qui sotto scarta gli altri.
+        for c in (candidati if isinstance(candidati, list) else []):
+            nome = _pl_primo_titolo([c])
+            if nome and _pl_appaiati(testo, nome):
+                return nome
+        return ""
     except Exception as e:
         log.debug("cerca_libero: ricerca titolo '%s' fallita: %s", testo[:40], e)
         return ""

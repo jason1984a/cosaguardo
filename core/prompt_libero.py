@@ -76,7 +76,7 @@ _GENERI = [
     ("commedia",     r"commedi\w|comic\w|divertent\w|rid(?:ere|o)\b|farsesc\w|demenzial\w|sitcom"),
     ("crimine",      r"crimine|criminal\w*|polizies\w\w|gangster|mafia|malavita|crime|rapine|detective"),
     ("documentario", r"documentar\w*|docuserie|docufilm|docu"),
-    ("dramma",       r"dramm\w+"),
+    ("dramma",       r"dramm\w+|piangere|commuov\w+|strappalacrime|lacrime|far\w* piangere"),
     ("fantasy",      r"fantasy|fantastic\w|magia|magic\w|maghi|dragh\w|elfi|medievale"),
     ("musica",       r"music\w+|musical|concert\w"),
     ("mistero",      r"mister\w+|giall[oiae]\b|enigm\w+|indagin\w"),
@@ -91,7 +91,7 @@ _MOOD = [
     # ⚠️ L'horror sta qui e non tra i generi: vedi la nota in testa al file.
     ("spaventoso",   r"horror|paura|spavent\w+|brivid\w|inquietant\w|terrificant\w|terrore|splatter|zombi\w*|vampir\w|slasher|da incubo"),
     ("adrenalinico", r"adrenalin\w+|movimentat\w|frenetic\w|mozzafiato|fiato sospeso|inseguiment\w|esplosion\w|ritmo serrato|al cardiopalma"),
-    ("leggero",      r"legger[oai]\b|(?:commedi\w|serie|film|storie|cose) legger\w|spensierat\w|rilassant\w|rilassarmi|senza pensieri|niente di impegnativo|tranquill\w|buonumore|sorridere|staccare la testa"),
+    ("leggero",      r"legger[oai]\b|(?:commedi\w|serie|film|storie|cose) legger\w|spensierat\w|rilassant\w|rilassarmi|senza pensieri|niente di impegnativo|(?:niente di |non )(?:troppo )?pesante|tranquill\w|buonumore|sorridere|staccare la testa"),
     ("riflessivo",   r"riflessiv\w|far(?:mi)? riflettere|profond\w|impegnat\w|impegnativ\w|introspettiv\w|contemplativ\w|che fa pensare|da pensare|intimist\w|lent\w e"),
     ("intenso",      r"intens\w|cup\w|crud\w|dur\w e|ted\w|angosciant\w|disturbant\w|adulto|senza sconti"),
     ("romantico",    r"innamor\w+|per due|san valentino|amore|coppia|cuore"),
@@ -107,7 +107,7 @@ _PIATTAFORME = [
 ]
 
 _ANNI = [
-    ("classici", r"classic\w+|vecchi\w|anni ?'?\d0|anni (?:settanta|ottanta|novanta|sessanta)|intramontabil\w|di una volta|del passato|datat\w|retro"),
+    ("classici", r"classic\w+|vecchi\w*|anni ?'?\d0|anni (?:settanta|ottanta|novanta|sessanta)|intramontabil\w|di una volta|del passato|datat\w|retro"),
     ("anno",     r"quest'anno|ultimo anno|dell'anno|nell'ultimo anno"),
     ("recenti",  r"recent\w+|nuov\w|appena uscit\w|novit\w|ultime uscite|freschissim\w|di questi mesi|usciti da poco"),
 ]
@@ -115,7 +115,7 @@ _ANNI = [
 _VOTI = [
     ("8",   r"capolavor\w|il meglio|migliori in assoluto|imperdibil\w|eccellent\w|da non perdere assolutamente|top assoluto"),
     ("7.5", r"molto bell\w|davvero bell\w|ottim\w|veramente bell\w|di alto livello"),
-    ("7",   r"bell\w|\bbel\b|buon\w|valid\w|consigliat\w|fatto bene|di qualit\w|niente di brutto|che valga"),
+    ("7",   r"bell\w|\bbel\b|buon\w*|valid\w|consigliat\w|fatto bene|di qualit\w|niente di brutto|che valga"),
 ]
 
 _TIPI = [
@@ -126,7 +126,7 @@ _TIPI = [
 # Marcatori di un titolo di riferimento. Volutamente stretti: "come" da solo
 # compare in troppe frasi normali ("come film romantico") e trasformerebbe
 # mezza richiesta in un titolo inesistente.
-_MARCATORI_SEME = r"(?:tipo|simil[ei] a|sullo stile di|nello stile di|stile di|sulla falsariga di|che ricord[ia]|che assomigli[a]? a|sul genere di|alla\b(?= [A-Z]))"
+_MARCATORI_SEME = r"(?:tipo|simil[ei] a|sullo stile di|nello stile di|stile di|sulla falsariga di|che ricord\w+|che assomigli[a]? a|sul genere di|alla\b(?= [A-Z]))"
 
 # Marcatori DEBOLI di titolo. "come" compare in troppe frasi normali
 # ("qualcosa come un thriller") per fidarsi del solo marcatore, ma "un film
