@@ -416,7 +416,13 @@ def interpreta_con_ai(testo: str, timeout: float = 6.0) -> dict | None:
             json={
                 "model": modello,
                 "max_tokens": 400,
-                "temperature": 0,
+                # ⚠️ NIENTE "temperature": questo modello la rifiuta con un
+                # HTTP 400 ("temperature is deprecated for this model"), e
+                # l'effetto visibile era che lo strato 2 non rispondeva mai.
+                # La costanza delle risposte non si perde: a garantirla sono
+                # lo schema chiuso di valida_estratto, che butta tutto quello
+                # che non e' vocabolario, e la cache sul testo normalizzato,
+                # che alla stessa frase fa dare sempre la stessa risposta.
                 "system": _ISTRUZIONI_AI,
                 "messages": [{"role": "user", "content": testo}],
             },
