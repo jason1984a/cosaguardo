@@ -50,6 +50,20 @@
         </div>
     </div>
 
+    {# ── CONFERMA DI LETTURA (solo in arrivo da /cerca-libero) ───────────
+       Chi ha scritto una frase a parole sue deve vedere che e' stata capita,
+       altrimenti atterra su una griglia di filtri e non sa perche'. Il testo
+       lo costruisce la route da descrivi(), mai dall'input dell'utente. #}
+    {% if frase_prompt %}
+    <div class="scopri-letto">
+        <span class="scopri-letto-ico" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></svg>
+        </span>
+        <span>Ho letto la tua richiesta e ho cercato <strong>{{ frase_prompt }}</strong>.</span>
+        <a href="/cerca-libero" class="scopri-letto-altro">Chiedi altro</a>
+    </div>
+    {% endif %}
+
     <!-- PANNELLO FILTRI (collassabile) -->
     <div class="scopri-filters-panel" id="filters-panel" style="{% if not has_filters %}display:none;{% endif %}">
         <form method="get" action="/scopri" id="scopri-form">
@@ -372,6 +386,36 @@
     background: rgba(110,168,254,0.15);
     border-color: rgba(110,168,254,0.4);
     color: #93c5fd;
+}
+
+/* Conferma di lettura dal prompt libero */
+.scopri-letto {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+    padding: 11px 15px;
+    border-radius: 14px;
+    background: rgba(110,168,254,0.09);
+    border: 1px solid rgba(110,168,254,0.28);
+    font-size: 0.88rem;
+    line-height: 1.45;
+}
+.scopri-letto-ico { display: flex; color: #93c5fd; flex: 0 0 auto; }
+.scopri-letto strong { color: #93c5fd; font-weight: 700; }
+.scopri-letto-altro {
+    margin-left: auto;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #93c5fd;
+    text-decoration: none;
+    white-space: nowrap;
+    opacity: .85;
+}
+.scopri-letto-altro:hover { opacity: 1; text-decoration: underline; }
+@media (max-width: 640px) {
+    .scopri-letto-altro { margin-left: 0; }
 }
 
 /* Filtri panel */

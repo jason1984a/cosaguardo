@@ -98,6 +98,7 @@ from core.recommendation_api import (
 )
 
 from core.recommendation_tv import recommend_tv_from_seed_titles, search_tv_series, find_tv_by_title
+from core.prompt_libero import interpreta, interpreta_con_ai, valida_estratto, descrivi
 from core.seo_pages import (
     get_title_by_slug, list_seo_titles, list_all_slugs_for_sitemap,
     populate_seo_titles_db, seo_titles_count, slugify, get_similar_for_seo,
@@ -9881,8 +9882,22 @@ def scopri(
     anno:        str = "",
     voto:        str = "",
     page:        int = 1,
+    da:          str = "",
 ):
     has_filters = any([genere, mood, piattaforma, anno, voto])
+
+    # ⚠️ Chi arriva da /cerca-libero ha scritto una frase e si e' visto
+    # ricaricare una pagina di filtri: senza una conferma non sa se e' stato
+    # capito. La frase la costruisce descrivi() dai soli filtri che sono gia'
+    # arrivati qui dentro, quindi nessun testo scritto dall'utente - e
+    # nessun testo prodotto dall'AI - puo' finire in pagina per questa via.
+    frase_prompt = ""
+    if da == "prompt" and has_filters:
+        frase_prompt = descrivi({
+            "tipo": tipo, "genere": genere, "mood": mood,
+            "piattaforma": piattaforma, "anno": anno, "voto": voto,
+            "titoli": [],
+        })
 
     if has_filters:
         # Modalità filtrata — griglia paginata
@@ -9931,6 +9946,7 @@ def scopri(
             "piattaforma": piattaforma,
             "anno":        anno,
             "voto":        voto,
+            "frase_prompt": frase_prompt,
             "seo_title":   seo_title,
             "seo_desc":    seo_desc,
             "meta_robots": meta_robots,
@@ -9947,6 +9963,178 @@ def scopri_json(
     return get_scopri_results(
         tipo=tipo, genere=genere, mood=mood,
         piattaforma=piattaforma, anno=anno, voto=voto, page=page
+    )
+
+
+# ── Ricerca a prompt libero ───────────────────────────────────────────────
+# La persona scrive in italiano quello che vuole vedere; qui il testo viene
+# tradotto nei filtri che il motore sa gia' consumare e poi si INSTRADA verso
+# le pagine che gia' esistono (/scopri per i filtri, /recommend per i titoli
+# di riferimento). Nessuna pagina di risultati nuova: /scopri e /recommend
+# hanno gia' cache, griglia, pulsanti raccolta e tracciamento, e migliorando
+# loro migliora anche questa.
+#
+# ⚠️ NELL'URL DI DESTINAZIONE VIAGGIANO SOLO VALORI DEL VOCABOLARIO CHIUSO
+# (genere, mood, piattaforma, anno, voto) piu' i titoli che TMDb ha
+# riconosciuto. Il testo grezzo scritto dall'utente non finisce mai in un
+# redirect ne' in pagina: e' la ragione per cui un tentativo di iniezione
+# non ha nessuna superficie su cui atterrare.
+
+def _pl_primo_titolo(elenco) -> str:
+    """Primo titolo utile da una lista di risultati di ricerca TMDb."""
+    if not isinstance(elenco, list) or not elenco:
+        return ""
+    primo = elenco[0]
+    if isinstance(primo, dict):
+        for k in ("title", "name", "display_title", "original_title"):
+            v = primo.get(k)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    elif isinstance(primo, str):
+        return primo.strip()
+    return ""
+
+
+def _pl_risolvi_come_titolo(testo: str, tipo: str) -> str:
+    """
+    Testo breve senza agganci nel vocabolario: puo' essere un titolo scritto
+    nudo ("Breaking Bad"). Lo decide TMDb, non noi. Torna "" se non esiste:
+    e' questo che tiene fuori "che tempo fa domani" senza una lista di
+    argomenti vietati da mantenere a mano.
+    """
+    try:
+        if tipo == "serie":
+            return _pl_primo_titolo(search_tv_series(testo, limit=3))
+        trovato = _pl_primo_titolo(search_movies_fast(testo, limit=3))
+        if not trovato:
+            trovato = _pl_primo_titolo(search_tv_series(testo, limit=3))
+        return trovato
+    except Exception as e:
+        log.debug("cerca_libero: ricerca titolo '%s' fallita: %s", testo[:40], e)
+        return ""
+
+
+def _pl_interpreta_con_cache(testo: str) -> dict | None:
+    """
+    Strato 2 con una cache davanti, per chiave = testo normalizzato.
+    ⚠️ Senza cache il costo cresce insieme al successo della funzione: la
+    stessa frase ("qualcosa di bello da vedere") la scrivono in tanti.
+    """
+    import hashlib as _hl
+    chiave = "pl-ai-v1-" + _hl.md5(testo.lower().encode("utf-8")).hexdigest()
+    try:
+        salvato = get_search_cache(chiave)
+    except Exception:
+        salvato = None
+    if isinstance(salvato, dict) and salvato.get("pl"):
+        return valida_estratto(salvato["pl"], fonte="ai")
+
+    dati = interpreta_con_ai(testo)
+    if dati is None:
+        return None
+    try:
+        save_search_cache(chiave, {"pl": dati})
+    except Exception as e:
+        log.debug("cerca_libero: cache AI non salvata: %s", e)
+    return dati
+
+
+@app.get("/cerca-libero", response_class=HTMLResponse)
+def cerca_libero(request: Request, q: str = "", conferma: int = 0):
+    contesto = {
+        "request": request,
+        "q": q,
+        "capito": "",
+        "errore": "",
+        "avviso_persone": [],
+        "destinazione": "",
+        "esempi": [
+            "una serie thriller recente su Netflix",
+            "qualcosa che mi faccia ridere, niente di impegnativo",
+            "film simili a Interstellar",
+            "un capolavoro degli anni 90 da recuperare",
+            "serie poliziesche su Prime Video",
+            "film da paura per stasera",
+        ],
+    }
+
+    testo = (q or "").strip()
+    if not testo:
+        return templates.TemplateResponse(
+            request=request, name="cerca_libero.html", context=contesto
+        )
+
+    # Lo strato 2 costa: il freno per IP vale solo quando si arriva a chiamarlo.
+    dati = interpreta(testo)
+
+    if not dati["capito"] and dati["prova_come_titolo"]:
+        trovato = _pl_risolvi_come_titolo(testo, dati["tipo"])
+        if trovato:
+            dati["titoli"] = [trovato]
+            dati["capito"] = True
+            dati["fuori_tema"] = False
+
+    if not dati["capito"]:
+        # Strato 2: solo per le frasi che il vocabolario non ha agganciato.
+        if not _rate_limited(_real_client_ip(request)):
+            con_ai = _pl_interpreta_con_cache(testo)
+            if con_ai and con_ai["capito"]:
+                dati = con_ai
+
+    if not dati["capito"]:
+        contesto["errore"] = (
+            "Non sono riuscito a capire che film o serie cerchi. "
+            "Qui rispondo solo di film e serie TV: prova a dirmi un genere, "
+            "una piattaforma, oppure un titolo che ti è piaciuto."
+        )
+        return templates.TemplateResponse(
+            request=request, name="cerca_libero.html", context=contesto, status_code=200
+        )
+
+    contesto["capito"] = descrivi(dati)
+
+    # ⚠️ Il motore non sa ancora filtrare per attore o regista. Se un nome
+    # c'e', NON lo si ignora in silenzio: si dice che verra' ignorato e si
+    # chiede conferma. Un risultato sbagliato senza spiegazione e' peggio di
+    # un limite dichiarato.
+    if dati["persone"] and not conferma:
+        contesto["avviso_persone"] = dati["persone"]
+        return templates.TemplateResponse(
+            request=request, name="cerca_libero.html", context=contesto
+        )
+
+    from urllib.parse import urlencode as _pl_urlencode
+
+    if dati["titoli"]:
+        parametri = {"content_type": "tv" if dati["tipo"] == "serie" else "movie"}
+        for i, titolo in enumerate(dati["titoli"][:6], start=1):
+            parametri["movie%d" % i] = titolo
+        destinazione = "/recommend?" + _pl_urlencode(parametri)
+    else:
+        parametri = {"tipo": dati["tipo"] or "film"}
+        for campo in ("genere", "mood", "piattaforma", "anno", "voto"):
+            if dati[campo]:
+                parametri[campo] = dati[campo]
+        # da=prompt fa comparire su /scopri la riga "ho capito questo".
+        parametri["da"] = "prompt"
+        destinazione = "/scopri?" + _pl_urlencode(parametri)
+
+    log.info(
+        "cerca_libero: fonte=%s tipo=%s genere=%s mood=%s piatt=%s anno=%s voto=%s titoli=%d persone=%d",
+        dati["fonte"], dati["tipo"], dati["genere"], dati["mood"],
+        dati["piattaforma"], dati["anno"], dati["voto"],
+        len(dati["titoli"]), len(dati["persone"]),
+    )
+    return RedirectResponse(url=destinazione, status_code=303)
+
+
+@app.post("/cerca-libero")
+def cerca_libero_post(request: Request, q: str = Form("")):
+    """PRG: il form posta, si riparte da una GET condivisibile e ricaricabile."""
+    from urllib.parse import urlencode as _pl_urlencode
+    return RedirectResponse(
+        url="/cerca-libero?" + _pl_urlencode({"q": (q or "").strip()[:300]}),
+        status_code=303,
     )
 
 

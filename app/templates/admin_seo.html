@@ -73,9 +73,12 @@
             {# ⚠️ Il tetto era scritto in grigio come una nota a margine, e il
                23/11 il totale lo superava (1.016 contro 1.000) senza che
                niente lo segnalasse. Un limite che non si vede quando viene
-               oltrepassato non e' un limite, e' un commento. #}
-            <div style="font-size:0.65rem;margin-top:3px;color:{{ '#fbbf24' if stats.total > stats.cap_total else 'var(--muted)' }};">
-                {% if stats.total > stats.cap_total %}⚠️ {{ stats.total - stats.cap_total }} oltre il cap {{ stats.cap_total }}{% else %}cap {{ stats.cap_total }}{% endif %}
+               oltrepassato non e' un limite, e' un commento.
+               ⚠️ Dal 26/11 il confronto e' sui titoli VIVI: l'archivio cresce
+               per progetto e misurarlo contro il cap farebbe suonare un allarme
+               che non si puo' rientrare — cioe' rumore, cioe' di nuovo niente. #}
+            <div style="font-size:0.65rem;margin-top:3px;color:{{ '#fbbf24' if stats.total_vivi > stats.cap_total else 'var(--muted)' }};">
+                {% if stats.total_vivi > stats.cap_total %}⚠️ {{ stats.total_vivi - stats.cap_total }} vivi oltre il cap {{ stats.cap_total }}{% else %}{{ stats.total_vivi }} vivi · cap {{ stats.cap_total }}{% endif %}
             </div>
         </div>
         <div class="admin-stat">
@@ -94,6 +97,14 @@
             <div class="admin-stat-val" style="color:#4ade80;">{{ stats.by_source.new_release or 0 }}</div>
             <div class="admin-stat-label">New release</div>
             <div style="font-size:0.65rem;color:var(--muted);margin-top:3px;">cap {{ stats.cap_new_releases }}</div>
+        </div>
+        {# ⚠️ Ex new_release oltre i 180gg. Prima del 26/11 queste pagine
+           venivano cancellate e la loro URL rispondeva 404. Ora restano online:
+           questo riquadro e' l'unico posto dove si vede quante sono. #}
+        <div class="admin-stat">
+            <div class="admin-stat-val" style="color:#38bdf8;">{{ stats.by_source.archivio or 0 }}</div>
+            <div class="admin-stat-label">Archivio</div>
+            <div style="font-size:0.65rem;color:var(--muted);margin-top:3px;">fuori dal cap</div>
         </div>
         <div class="admin-stat">
             <div class="admin-stat-val" style="color:#f87171;">{{ stats.recent_season_bumps or 0 }}</div>

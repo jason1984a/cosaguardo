@@ -1,1500 +1,250 @@
-{% extends "base.html" %}
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inter – Genoa: dove vederla in TV e streaming | CosaGuardo</title>
+<style>
+:root{
+  --bg:#0b0e17; --card:#121829; --bor:#243049; --txt:#e7ecf7; --muted:#94a3bd;
+  --acc:#7aa2ff; --si:#34d399; --warn:#fbbf24;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:var(--acc)}
+.wrap{max-width:60rem;margin:0 auto;padding:0 18px}
 
-{% block title %}CosaGuardo{% endblock %}
+/* ── finta barra del sito, solo per contesto ─────────────────────────── */
+.finta{background:#0a0d14;border-bottom:1px solid var(--bor);font-size:.8rem;
+  color:var(--muted);padding:9px 0}
+.finta b{color:var(--txt)}
+.nota-mock{background:#1a1407;border-bottom:1px solid #4a3a0c;color:var(--warn);
+  font-size:.78rem;padding:7px 0;text-align:center}
 
-{% block head_extra %}
-{# style.css è già caricato da base.html — evitato doppio load #}
-{# PRELOAD del primo poster del trending: candidate LCP della home.
-   Senza preload il browser scopre l'URL dopo il parsing della CSS (80KB);
-   con preload, il fetch parte subito dopo il parsing dell'<head>.
-   Replace w342→w185: la fonte (core.recommendation_api) restituisce ancora
-   poster a w342 mentre noi li renderizziamo a 140×210 → spreco 3× di pixel.
-   Workaround inline finche' non si fixa il backend. #}
-{% if top_rated and top_rated[0].poster_url %}
-<link rel="preload" as="image" href="{{ top_rated[0].poster_url|replace('/w342/', '/w185/')|replace('/w500/', '/w185/') }}" fetchpriority="high">
-{% endif %}
-{% endblock %}
+/* ── HERO ─────────────────────────────────────────────────────────────── */
+.hero{position:relative;overflow:hidden;border-bottom:1px solid var(--bor)}
+.hero-sfondo{position:absolute;inset:0;background-image:url("serie-a.webp");
+  background-size:cover;background-position:center 30%;
+  filter:blur(26px) brightness(.42) saturate(.8);transform:scale(1.25)}
+.hero-velo{position:absolute;inset:0;
+  background:linear-gradient(to bottom,rgba(11,14,23,.55),rgba(11,14,23,.95))}
+.hero-cont{position:relative;padding:26px 0 30px}
 
-{% block content %}
-<div class="page page-home home-v2 {% if is_logged_in %}page-home--logged{% else %}page-home--anon{% endif %}">
-    <section class="home-hero">
-        <div class="hero-copy">
-            <h1>Cosa guardo stasera?</h1>
-            <p class="hero-subtitle">Il tuo consigliere streaming personale.</p>
-        </div>
-    </section>
+.occhiello{display:inline-flex;align-items:center;gap:8px;font-size:.73rem;
+  font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--acc);
+  text-decoration:none;margin-bottom:14px}
 
-    {# Mini-strip "Come funziona in 3 step" — didascalica per nuovi visitatori,
-       compatta su desktop (riga unica), stacked verticale su mobile.
-       Link "Come funziona →" porta alla pagina full /come-funziona.
-       CSS inline (convenzione CosaGuardo per componenti critici). #}
-    <section class="cg-howit-strip" aria-label="Come funziona in 3 passi">
-        <div class="cg-howit-steps">
-            <div class="cg-howit-step">
-                <span class="cg-howit-icon cg-howit-icon--num" aria-hidden="true">1</span>
-                <span class="cg-howit-text">Dicci 2-3 titoli che ami</span>
-            </div>
-            <span class="cg-howit-arrow" aria-hidden="true">→</span>
-            <div class="cg-howit-step">
-                <span class="cg-howit-icon cg-howit-icon--num" aria-hidden="true">2</span>
-                <span class="cg-howit-text">Trova titoli pensati per te</span>
-            </div>
-            <span class="cg-howit-arrow" aria-hidden="true">→</span>
-            <div class="cg-howit-step">
-                <span class="cg-howit-icon cg-howit-icon--num" aria-hidden="true">3</span>
-                <span class="cg-howit-text">Scopri dove guardarli ora</span>
-            </div>
-        </div>
-        <a href="/come-funziona" class="cg-howit-link">Come funziona <span aria-hidden="true">›</span></a>
-    </section>
-    <style>
-        /* Mini-strip "Come funziona in 3 step".
-           Desktop: riga unica orizzontale, sobria, no ombre pesanti.
-           Mobile: stacked compatto, niente frecce orizzontali (sostituite),
-           altezza contenuta per non spingere giù il fold. */
-        .cg-howit-strip {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
-            margin: 8px 0 18px;
-            padding: 12px 16px;
-            background: rgba(255,255,255,0.025);
-            border: 1px solid rgba(255,255,255,0.06);
-            border-radius: 12px;
-        }
-        .cg-howit-steps {
-            display: flex;
-            align-items: center;
-            gap: 14px;
-            flex: 1;
-            min-width: 0;
-            overflow: hidden;
-        }
-        .cg-howit-step {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 13.5px;
-            color: var(--text);
-            white-space: nowrap;
-        }
-        .cg-howit-icon {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            line-height: 1;
-            color: #a78bfa;  /* viola accent */
-            flex-shrink: 0;
-        }
-        /* Variante numerica: cerchio con dentro il numero step (1/2/3).
-           Sostituisce le vecchie icone Lucide. Più chiaro come "sequenza". */
-        .cg-howit-icon--num {
-            width: 22px;
-            height: 22px;
-            background: rgba(167,139,250,0.15);
-            border: 1px solid rgba(167,139,250,0.35);
-            border-radius: 50%;
-            font-size: 12px;
-            font-weight: 700;
-            color: #c4b5fd;
-        }
-        /* Lucide renderizza un <svg> dentro <i data-lucide>: gli diamo dimensione esplicita.
-           Mantenuto per retrocompatibilità anche se la home ora usa --num. */
-        .cg-howit-icon svg {
-            width: 16px;
-            height: 16px;
-            stroke-width: 2;
-        }
-        .cg-howit-arrow {
-            color: var(--muted);
-            font-size: 14px;
-            opacity: 0.55;
-            flex-shrink: 0;
-        }
-        .cg-howit-link {
-            color: var(--muted);
-            text-decoration: none;
-            font-size: 13px;
-            font-weight: 500;
-            white-space: nowrap;
-            transition: color .15s;
-            flex-shrink: 0;
-        }
-        .cg-howit-link:hover { color: var(--text); }
-        .cg-howit-link span { margin-left: 2px; }
+/* Il "tabellone" prende il posto della locandina: stessa funzione, dare
+   un'ancora visiva al colpo d'occhio. ⚠️ Niente stemmi: sono marchi
+   registrati, come i loghi delle competizioni. */
+.tab{display:flex;align-items:center;gap:clamp(14px,4vw,40px);
+  background:rgba(18,24,41,.72);border:1px solid var(--bor);border-radius:16px;
+  padding:clamp(14px,3vw,22px) clamp(16px,4vw,30px);backdrop-filter:blur(6px);
+  max-width:fit-content;margin-bottom:18px}
+.sq{text-align:center;min-width:5.2rem}
+.sq-nome{font-size:clamp(1.05rem,3.4vw,1.5rem);font-weight:800;line-height:1.15}
+.sq-ruolo{font-size:.68rem;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.07em;margin-top:3px}
+.vs{text-align:center}
+.vs-ora{font-size:clamp(1.2rem,4vw,1.7rem);font-weight:800;
+  font-variant-numeric:tabular-nums;line-height:1}
+.vs-data{font-size:.76rem;color:var(--muted);margin-top:4px;white-space:nowrap}
 
-        /* Tablet medio (601-880px): orizzontale, solo icone, no testo */
-        @media (max-width: 880px) and (min-width: 601px) {
-            .cg-howit-text { display: none; }
-            .cg-howit-step { gap: 0; }
-        }
+h1{font-size:clamp(1.35rem,3.6vw,2rem);line-height:1.22;margin:0 0 12px;
+  max-width:30ch}
+.chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:4px}
+.chip{background:rgba(255,255,255,.07);border:1px solid var(--bor);
+  border-radius:999px;padding:4px 11px;font-size:.78rem;color:#cbd5e8;
+  text-decoration:none}
+.chip--link:hover{border-color:var(--acc);color:#fff}
 
-        /* Mobile (≤600px): layout VERTICALE — 3 righe "icona + frase" stacked.
-           Più verboso ma comunicativo: l'utente capisce il prodotto al volo.
-           Icone Lucide ingrandite (18px) + cerchio accent viola per leggibilità.
-           Link "Come funziona ›" allineato a destra dell'ultima riga (no divider,
-           no margine extra) per mantenere il box compatto. */
-        @media (max-width: 600px) {
-            .cg-howit-strip {
-                flex-direction: column;
-                align-items: stretch;
-                padding: 12px 14px;
-                margin: 8px 0 16px;
-                gap: 0;
-                position: relative;
-            }
-            .cg-howit-steps {
-                flex-direction: column;
-                align-items: stretch;
-                gap: 14px;
-                overflow: visible;
-            }
-            .cg-howit-step {
-                gap: 12px;
-                font-size: 13.5px;
-                white-space: normal;
-                line-height: 1.35;
-            }
-            .cg-howit-icon {
-                width: 30px;
-                height: 30px;
-                background: rgba(167,139,250,0.12);
-                border-radius: 8px;
-            }
-            /* Variante numerica mobile: cerchio più grande, numero più visibile.
-               Sovrascrive il bordo/dimensione desktop. */
-            .cg-howit-icon--num {
-                width: 30px;
-                height: 30px;
-                border-radius: 50%;
-                background: rgba(167,139,250,0.18);
-                border: 1px solid rgba(167,139,250,0.4);
-                font-size: 14px;
-                font-weight: 700;
-                color: #c4b5fd;
-                /* Posizione relativa per ancorare la timeline ::before */
-                position: relative;
-            }
-            /* Timeline tratteggiata verticale che connette gli step 1→2→3.
-               Visibile SOLO su utenti anon (la strip è esposta sopra al box
-               algoritmo, dove il flusso temporale ha senso). Per gli utenti
-               loggati la strip è in fondo come riferimento didascalico,
-               la timeline confonderebbe. */
-            .page-home--anon .cg-howit-step:not(:first-child) .cg-howit-icon--num::before {
-                content: "";
-                position: absolute;
-                left: 50%;
-                bottom: 100%;
-                width: 0;
-                height: 14px;
-                border-left: 1.5px dashed rgba(167,139,250,0.45);
-                transform: translateX(-50%);
-            }
-            .cg-howit-icon svg {
-                width: 17px;
-                height: 17px;
-                stroke-width: 2;
-            }
-            /* Frecce orizzontali non hanno senso in layout verticale */
-            .cg-howit-arrow { display: none; }
-            /* Link posizionato assoluto in basso a destra del box, sovrapposto
-               all'altezza dell'ultima riga. Niente divider, niente margine extra. */
-            .cg-howit-link {
-                position: absolute;
-                bottom: 12px;
-                right: 14px;
-                font-size: 12px;
-                margin: 0;
-                padding: 0;
-                border: none;
-                background: transparent;
-                line-height: 1;
-            }
-            /* L'ultimo .cg-howit-step deve lasciare spazio a destra per il link
-               sovrapposto (~110px), così il testo non finisce sotto. */
-            .cg-howit-step:last-child {
-                padding-right: 110px;
-            }
-        }
+/* ── LA RISPOSTA, subito ──────────────────────────────────────────────── */
+.risposta{background:linear-gradient(135deg,rgba(52,211,153,.10),rgba(122,162,255,.08));
+  border:1px solid rgba(52,211,153,.35);border-radius:14px;
+  padding:16px 18px;margin:22px 0 8px;font-size:1.04rem;line-height:1.6}
+.risposta b{color:#fff}
+.risposta .no{color:var(--warn)}
 
-        /* Mobile reorder: la sequenza dipende dallo stato login dell'utente.
-           Utente NON LOGGATO (anon): l'esperienza è ottimizzata per la
-           comprensione del prodotto in 4-5 secondi (analisi Clarity ha
-           mostrato bounce a 4-5s su utenti nuovi). Sequenza:
-             1. hero (titolo + sottotitolo riformulato, più operativo)
-             2. platform-strip (rassicurazione "copertura")
-             3. cg-howit-strip (3-step esplicativi, SPOSTATA SOPRA il box)
-             4. search-panel (l'utente ora capisce e può agire)
-             5. hero-trending-strip ("I più apprezzati", SPOSTATA SOTTO il box)
-             6. home-new-season-banner / home-personal-strip
-             7. resto in ordine DOM
-           Utente LOGGATO: sa già usare il sito, vede prima i contenuti
-           (trending + scelti per te) poi search → ordine originale invariato.
+.sez{margin:34px 0 0}
+.sez-t{font-size:.72rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--muted);margin-bottom:14px}
 
-           Su desktop tutto resta INVARIATO (queste regole scattano solo <600px). */
-        @media (max-width: 600px) {
-            .page-home {
-                display: flex;
-                flex-direction: column;
-            }
+/* ── Dove vederla ─────────────────────────────────────────────────────── */
+.piatt{display:grid;gap:10px}
+.p{display:flex;align-items:center;gap:14px;background:var(--card);
+  border:1px solid var(--bor);border-radius:13px;padding:13px 15px}
+.p-nome{font-weight:700;font-size:1.02rem}
+.p-cosa{font-size:.84rem;color:var(--muted);margin-top:2px}
+.p-dx{margin-left:auto;display:flex;align-items:center;gap:12px;flex-shrink:0}
+.p-prezzo{font-size:.84rem;color:var(--muted);text-align:right;white-space:nowrap}
+.p-prezzo b{color:var(--txt);display:block;font-size:.98rem}
+.vai{background:var(--acc);color:#0b1020;text-decoration:none;font-weight:700;
+  font-size:.87rem;padding:9px 15px;border-radius:10px;white-space:nowrap}
+.p--best{border-color:rgba(52,211,153,.45)}
+.badge{display:inline-block;background:rgba(52,211,153,.16);color:var(--si);
+  font-size:.68rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;
+  padding:2px 7px;border-radius:5px;margin-left:8px;vertical-align:2px}
 
-            /* ── ORDINE ANON: optimized per comprensione ─────────────── */
-            .page-home--anon > .home-hero                { order: 1; }
-            .page-home--anon > .platform-strip           { order: 2; }
-            .page-home--anon > .cg-howit-strip           { order: 3; }
-            .page-home--anon > .search-panel             { order: 4; }
-            .page-home--anon > .hero-trending-strip      { order: 5; }
-            .page-home--anon > .home-new-season-banner   { order: 6; }
-            .page-home--anon > .home-personal-strip      { order: 7; }
-            .page-home--anon > *:not(.home-hero):not(.platform-strip):not(.cg-howit-strip):not(.search-panel):not(.hero-trending-strip):not(.home-new-season-banner):not(.home-personal-strip) {
-                order: 8;
-            }
+/* ── In chiaro ────────────────────────────────────────────────────────── */
+.chiaro{background:var(--card);border:1px solid var(--bor);border-left:3px solid var(--warn);
+  border-radius:0 13px 13px 0;padding:14px 16px;line-height:1.6}
+.chiaro b{color:#fff}
 
-            /* ── ORDINE LOGGATO: come prima della modifica ───────────── */
-            .page-home--logged > .home-hero                { order: 1; }
-            .page-home--logged > .platform-strip           { order: 2; }
-            .page-home--logged > .hero-trending-strip      { order: 3; }
-            .page-home--logged > .home-new-season-banner   { order: 4; }
-            .page-home--logged > .home-personal-strip      { order: 5; }
-            .page-home--logged > .search-panel             { order: 6; }
-            .page-home--logged > .cg-howit-strip           { order: 7; }
-            .page-home--logged > *:not(.home-hero):not(.platform-strip):not(.hero-trending-strip):not(.home-new-season-banner):not(.home-personal-strip):not(.search-panel):not(.cg-howit-strip) {
-                order: 8;
-            }
-        }
+/* ── Prossime ─────────────────────────────────────────────────────────── */
+.due{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.col{background:var(--card);border:1px solid var(--bor);border-radius:13px;padding:14px}
+.col h3{margin:0 0 10px;font-size:.95rem}
+.col ul{list-style:none;margin:0;padding:0;display:grid;gap:9px}
+.col li{font-size:.86rem;line-height:1.4}
+.col .q{color:var(--muted);font-size:.78rem;display:block}
 
-        /* ── Alleggerimento visivo cg-howit-strip per utenti anon ──────────
-           Quando la strip 3-step è SOPRA il search-panel (caso anon), va
-           resa leggera per non competere col box algoritmo immediatamente
-           sotto. Niente background scuro pieno, niente bordo: solo le icone+testo,
-           con un divider sottile sotto. Più "etichetta visiva", meno "card". */
-        .page-home--anon .cg-howit-strip {
-            background: transparent;
-            border: none;
-            box-shadow: none;
-            padding: 12px 4px;
-            margin: 0 0 8px;
-        }
-        .page-home--anon .cg-howit-strip .cg-howit-link {
-            opacity: 0.85;
-        }
-    </style>
+/* ── Info ─────────────────────────────────────────────────────────────── */
+.info{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;
+  background:var(--bor);border:1px solid var(--bor);border-radius:13px;overflow:hidden}
+.info div{background:var(--card);padding:12px 14px}
+.info dt{font-size:.68rem;color:var(--muted);text-transform:uppercase;
+  letter-spacing:.07em;margin-bottom:3px}
+.info dd{margin:0;font-weight:600;font-size:.92rem}
 
-    {# Striscia piattaforme streaming: loghi TMDb caricati via fetch async.
-       Decorativa per ora (no click); diventerà cliccabile quando aggiungeremo
-       la pagina filtro per piattaforma. #}
-    <section class="platform-strip" aria-label="Piattaforme streaming supportate">
-        <div class="platform-strip-row" id="platform-strip-row">
-            {# Skeleton: 8 placeholder che evitano CLS (Cumulative Layout Shift)
-               mentre i loghi reali arrivano. Sostituiti dal JS sotto. #}
-            {% for _ in range(8) %}
-            <div class="platform-tile platform-tile--skeleton"></div>
-            {% endfor %}
-        </div>
-    </section>
+.piede{margin:38px 0 60px;padding-top:16px;border-top:1px solid var(--bor);
+  color:var(--muted);font-size:.85rem;line-height:1.65}
 
-    <section class="hero-trending-strip">
-        <div class="personal-strip-header">
-            <span class="personal-strip-label">🏆 I più apprezzati del momento</span>
-        </div>
-        <div class="hero-trending-wrap">
-            <button class="trend-nav trend-nav-left trend-nav-left-main" type="button" aria-label="Scorri a sinistra">‹</button>
-            <div class="hero-trending-row" id="hero-trending-row">
-                {% if top_rated %}
-                    {# Namespace flag per LCP: solo la 1ª immagine valida è eager+priority,
-                       tutte le altre sono lazy. Sotto i 600px su mobile vedi solo 2-3 card,
-                       le altre 30+ del carosello caricano on-scroll. #}
-                    {% set lcp = namespace(set=false) %}
-                    {# Cap a 10 card: riduce richieste TMDb concorrenti durante la finestra
-                       LCP. Mobile vede 2-3 card per volta, 10 sono ~3 schermate di scroll
-                       orizzontale: piu' che sufficienti. #}
-                    {% for item in top_rated[:10] %}
-                        <a href="/{% if item.content_type == 'tv' %}serie{% else %}film{% endif %}/{{ item.tmdb_id }}"
-                            class="trend-mini-card trend-mini-card--hot"
-                            style="display:block;text-decoration:none;">
-                            {% if item.poster_url and not lcp.set %}
-                                {% set lcp.set = true %}
-                                <img src="{{ item.poster_url|replace('/w342/', '/w185/')|replace('/w500/', '/w185/') }}" alt="{{ item.title }}"
-                                     width="140" height="210"
-                                     fetchpriority="high"
-                                     decoding="async"
-                                     onerror="this.style.display='none'">
-                            {% else %}
-                                <img src="{{ item.poster_url|replace('/w342/', '/w185/')|replace('/w500/', '/w185/') }}" alt="{{ item.title }}"
-                                     width="140" height="210"
-                                     loading="lazy" decoding="async"
-                                     onerror="this.style.display='none'">
-                            {% endif %}
-                            <div class="trend-mini-overlay">
-                                <span class="trend-mini-type {{ 'trend-type-tv' if item.content_type == 'tv' else 'trend-type-movie' }}">{{ item.label }}</span>
-                                {% if item.vote_average and item.vote_average > 0 %}
-                                <span class="trend-mini-score">★ {{ item.vote_average }}</span>
-                                {% endif %}
-                                <strong>{{ item.title }}</strong>
-                            </div>
-                        </a>
-                    {% endfor %}
-                {% else %}
-                    <p style="color: var(--muted); padding: 16px;">Nessun contenuto disponibile.</p>
-                {% endif %}
-            </div>
-            <button class="trend-nav trend-nav-right trend-nav-right-main" type="button" aria-label="Scorri a destra">›</button>
-        </div>
-    </section>
+@media(max-width:560px){
+  .tab{width:100%;max-width:none;justify-content:space-between;gap:10px}
+  .due{grid-template-columns:1fr}
+  .p{flex-wrap:wrap}
+  .p-dx{width:100%;margin-left:0;justify-content:space-between;margin-top:4px}
+}
+</style>
+</head>
+<body>
 
-    {% if is_logged_in %}
-    {# ─── Phase 2: Banner "novità nuove stagioni" ───────────────────────
-       Mostrato solo se ci sono serie watching dell'utente con total_seasons
-       in cache > total_seasons_at_save. La strip "Continua a guardare" è
-       stata rimossa dalla home: ridondante per chi torna spesso, le serie
-       tracciate vivono nella loro pagina dedicata /la-mia-raccolta.
-       Il banner invece appare SOLO quando c'è davvero qualcosa di nuovo
-       (= valore tangibile). #}
-    {% if new_seasons_alert %}
-    <section class="home-new-season-banner" id="home-new-season-banner">
-        <div class="hns-icon" aria-hidden="true">✨</div>
-        <div class="hns-text">
-            {% if new_seasons_alert|length == 1 %}
-                {% set alert = new_seasons_alert[0] %}
-                <strong>È uscita la stagione {{ alert.latest_total_seasons }} di {{ alert.title }}</strong>
-                <span>Hai visto fino alla {{ alert.current_season or alert.snapshot_seasons }} — c'è dell'altro che ti aspetta.</span>
-            {% else %}
-                <strong>{{ new_seasons_alert|length }} serie che segui hanno una nuova stagione</strong>
-                <span>{{ new_seasons_alert[:3] | map(attribute='title') | join(', ') }}{% if new_seasons_alert|length > 3 %}, e altre…{% endif %}</span>
-            {% endif %}
-        </div>
-        <a href="/la-mia-raccolta" class="hns-cta">Vai →</a>
-        <button type="button" class="hns-close" aria-label="Nascondi"
-                onclick="this.closest('.home-new-season-banner').remove();">×</button>
-    </section>
-    {% endif %}
+<div class="nota-mock">Test di impaginazione — dati reali, pagina non collegata al sito</div>
+<div class="finta"><div class="wrap"><b>CosaGuardo</b> · Film · Serie TV · Sport</div></div>
 
-    {# ─── "Scelti per te" — carosello consigli personalizzati ───────────
-       Caricato lazy via fetch /home-picks (cache giornaliera in DB lato server).
-       Il JS in fondo al file gestisce show/hide automaticamente:
-       - 401 (raro qui, dato {% if is_logged_in %}) → nasconde
-       - picks vuote (utente con < 2 segnali) → nasconde
-       - picks ok → renderizza e mostra. #}
-    <section class="home-personal-strip" id="home-personal-strip" style="display:none;">
-        <div class="personal-strip-header">
-            <span class="personal-strip-label">✦ Scelti per te</span>
-        </div>
-        <div class="personal-strip-wrap personal-strip-wrap--nav">
-            <button class="trend-nav trend-nav-left personal-nav-left" type="button" aria-label="Scorri a sinistra">‹</button>
-            <div class="personal-strip-row" id="personal-strip-row">
-                {# Skeleton cards mentre carica (sostituiti dal JS quando arriva /home-picks) #}
-                {% for _ in range(6) %}
-                <div class="personal-card personal-card--skeleton">
-                    <div class="personal-card-poster skeleton-pulse"></div>
-                    <div class="personal-card-body">
-                        <div class="skeleton-line skeleton-pulse" style="width:70%;height:12px;border-radius:6px;"></div>
-                        <div class="skeleton-line skeleton-pulse" style="width:50%;height:10px;border-radius:6px;margin-top:6px;"></div>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-            <button class="trend-nav trend-nav-right personal-nav-right" type="button" aria-label="Scorri a destra">›</button>
-        </div>
-    </section>
-    {% endif %}
+<header class="hero">
+  <div class="hero-sfondo"></div><div class="hero-velo"></div>
+  <div class="hero-cont"><div class="wrap">
 
-    <section class="search-panel search-panel-v2" id="search-panel">
-        <div class="panel-header panel-header-v2">
-            <div>
-                <span class="panel-kicker">
-                    <i data-lucide="cpu" style="width:12px;height:12px;stroke:currentColor;stroke-width:2;vertical-align:middle;margin-right:4px;"></i>
-                    Il tuo algoritmo personale
-                </span>
-                <h2>Parti dai tuoi preferiti</h2>
-                <p>Inserisci 2-3 titoli che hai amato — più sono simili, più i consigli diventano precisi.</p>
-            </div>
-        </div>
+    <a class="occhiello" href="#">← Serie A</a>
 
-        <form method="post" action="/recommend" id="recommend-form">
-            <div class="mode-switch mode-switch-v2">
-
-                <label class="mode-option">
-                    <input type="radio" name="content_type" value="movie" checked
-                           onchange="updatePlaceholders('movie')">
-                    <span>Film</span>
-                </label>
-
-                <label class="mode-option">
-                    <input type="radio" name="content_type" value="tv"
-                           onchange="updatePlaceholders('tv')">
-                    <span>Serie TV</span>
-                </label>
-            </div>
-
-            <div class="form-grid">
-                <div class="input-group">
-                    <label for="movie1">Titolo 1</label>
-                    <input id="movie1" type="text" name="movie1" placeholder="Es. Interstellar" onkeyup="searchMovie(this)" autocomplete="off">
-                    <div class="suggestions"></div>
-                </div>
-
-                <div class="input-group">
-                    <label for="movie2">Titolo 2</label>
-                    <input id="movie2" type="text" name="movie2" placeholder="Es. Drive" onkeyup="searchMovie(this)" autocomplete="off">
-                    <div class="suggestions"></div>
-                </div>
-
-                <div class="input-group">
-                    <label for="movie3">Titolo 3</label>
-                    <input id="movie3" type="text" name="movie3" placeholder="Es. Inglourious Basterds" onkeyup="searchMovie(this)" autocomplete="off">
-                    <div class="suggestions"></div>
-                </div>
-
-                <div class="extra-titles" id="extra-titles">
-                    <div class="input-group">
-                        <label for="movie4">Titolo 4</label>
-                        <input id="movie4" type="text" name="movie4" placeholder="Opzionale" onkeyup="searchMovie(this)" autocomplete="off">
-                        <div class="suggestions"></div>
-                    </div>
-
-                    <div class="input-group">
-                        <label for="movie5">Titolo 5</label>
-                        <input id="movie5" type="text" name="movie5" placeholder="Opzionale" onkeyup="searchMovie(this)" autocomplete="off">
-                        <div class="suggestions"></div>
-                    </div>
-
-                    <div class="input-group">
-                        <label for="movie6">Titolo 6</label>
-                        <input id="movie6" type="text" name="movie6" placeholder="Opzionale" onkeyup="searchMovie(this)" autocomplete="off">
-                        <div class="suggestions"></div>
-                    </div>
-                </div>
-            </div>
-
-            {# ─── STILI FORM — SEMPRE renderizzati ────────────────────────────
-               NON spostare dentro un ramo condizionale: prima le regole delle chip
-               stavano nel blocco riservato agli ospiti, e da utente loggato
-               sparivano facendo ricadere i bottoni sulla regola globale
-               `button { background:#2563eb }` di style.css. Risultato: chip
-               blu piene che competevano visivamente con "Trova consigli". #}
-            <style>
-                /* Chip esempio: suggerimenti, non azioni principali. */
-                #recommend-form .example-combos {
-                    margin: 18px 0 0;
-                    padding-top: 4px;
-                    text-align: center;
-                }
-                #recommend-form .example-combos-label {
-                    display: block;
-                    font-size: 0.8rem;
-                    line-height: 1.4;
-                    color: var(--muted, #94a3b8);
-                    margin: 0 0 10px;
-                    padding: 0 6px;
-                }
-                #recommend-form .example-combos-btns {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 8px;
-                    justify-content: center;
-                }
-                #recommend-form .example-combo-btn {
-                    -webkit-appearance: none;
-                    appearance: none;
-                    padding: 8px 14px;
-                    border-radius: 999px !important;
-                    border: 1px solid rgba(110,168,254,0.35) !important;
-                    background: rgba(110,168,254,0.08) !important;
-                    color: #cfe2ff !important;
-                    font-size: 0.82rem;
-                    font-weight: 600;
-                    font-family: inherit;
-                    line-height: 1.2;
-                    cursor: pointer;
-                    box-shadow: none !important;
-                    transition: background 0.15s, border-color 0.15s, transform 0.1s;
-                }
-                #recommend-form .example-combo-btn:hover {
-                    background: rgba(110,168,254,0.18) !important;
-                    border-color: rgba(110,168,254,0.6) !important;
-                }
-                #recommend-form .example-combo-btn:active { transform: scale(0.97); }
-
-                /* Su schermi stretti le due chip stanno in colonna ma restano
-                   larghe quanto il testo, non a tutta pagina: devono leggersi
-                   come suggerimenti. */
-                @media (max-width: 380px) {
-                    #recommend-form .example-combos-btns { flex-direction: column; align-items: center; }
-                    #recommend-form .example-combo-btn { width: auto; max-width: 100%; }
-                }
-
-                /* Riga "Aggiungi un titolo": nascosta da desktop, dove i sei
-                   campi sono gia' tutti visibili (vedi .extra-titles in style.css). */
-                #recommend-form .add-title-row {
-                    display: none;
-                    margin-top: 12px;
-                }
-                #recommend-form .add-title-btn {
-                    -webkit-appearance: none;
-                    appearance: none;
-                    display: inline-flex !important;
-                    align-items: center;
-                    gap: 8px;
-                    width: auto !important;
-                    height: auto !important;
-                    padding: 9px 16px !important;
-                    border-radius: 999px !important;
-                    border: 1px dashed rgba(255,255,255,0.22) !important;
-                    background: transparent !important;
-                    color: var(--muted, #94a3b8) !important;
-                    font-family: inherit;
-                    font-size: 0.82rem !important;
-                    font-weight: 600;
-                    line-height: 1.2;
-                    cursor: pointer;
-                    box-shadow: none !important;
-                }
-                #recommend-form .add-title-btn:hover {
-                    background: rgba(255,255,255,0.05) !important;
-                    border-color: rgba(255,255,255,0.4) !important;
-                    color: #e2e8f0 !important;
-                }
-                #recommend-form .add-title-plus {
-                    font-size: 1.05rem;
-                    line-height: 1;
-                    font-weight: 700;
-                }
-
-                @media (max-width: 760px) {
-                    #recommend-form .add-title-row { display: block; text-align: center; }
-                }
-
-                /* Ora il submit e' figlio unico: puo' occupare davvero
-                   tutta la larghezza senza doverla contendere al "+". */
-                #recommend-form .form-actions-v2 { display: block; margin-top: 14px; }
-                #recommend-form .primary-submit-btn { width: 100%; min-width: 0; }
-            </style>
-
-            <div class="example-combos">
-                <span class="example-combos-label">Non sai da dove iniziare? Tocca un esempio, poi premi «Trova consigli»:</span>
-                <div class="example-combos-btns">
-                    <button type="button" class="example-combo-btn" onclick="fillExample('movie','Inception','Interstellar')">🎬 Inception + Interstellar</button>
-                    <button type="button" class="example-combo-btn" onclick="fillExample('tv','Breaking Bad','I Soprano')">📺 Breaking Bad + I Soprano</button>
-                </div>
-            </div>
-
-            {# Il "+" sta QUI, sotto i campi titolo, perche' la sua funzione e'
-               aggiungere un campo: non ha nulla a che vedere con l'invio.
-               Prima era in riga con "Trova consigli" e su mobile lo comprimeva,
-               visto che un flex item con width:100% e un fratello da 42px non
-               puo' davvero occupare tutta la larghezza. #}
-            <div class="add-title-row">
-                <button type="button" class="add-title-btn" title="Aggiungi altri titoli">
-                    <span class="add-title-plus">+</span>
-                    <span class="add-title-label">Aggiungi un titolo</span>
-                </button>
-            </div>
-
-            <div class="form-actions-v2">
-                <button type="submit" class="primary-submit-btn" id="submit-btn">
-                    <span class="btn-text">Trova consigli</span>
-                    <span class="btn-loading" style="display:none;">
-                        <span class="btn-spinner"></span>
-                        L'algoritmo ragiona…
-                    </span>
-                </button>
-            </div>
-        </form>
-
-        <div class="helper-box helper-box-v2">
-            <strong>Tip:</strong> evita titoli troppo casuali tra loro. Se parti da gusti chiari,
-            il motore lavora molto meglio.
-        </div>
-    </section>
-
-    {# ── Card "perché registrarsi" — solo per ospiti non loggati ───────────
-       Stili INLINE (in <style> sotto) per evitare dipendenze da style.css
-       globale che potrebbe non essere deployato/cached.
-       Design v2: compatta, CTA come pulsante evidente in accento blu,
-       icona integrata col titolo, scritta "GRATIS" come pill in alto. #}
-    {% if not is_logged_in %}
-    <section class="cg-signup-card-wrap" id="cg-signup-card-wrap">
-        <div class="cg-signup-card">
-            <button type="button" class="cg-signup-card-x"
-                    aria-label="Chiudi"
-                    onclick="document.getElementById('cg-signup-card-wrap').style.display='none'; try{sessionStorage.setItem('cg_signup_card_dismissed','1');}catch(_){}">×</button>
-            <div class="cg-signup-card-left">
-                <div class="cg-signup-card-pill">✨ Gratis</div>
-                <h3 class="cg-signup-card-title">Crea il tuo profilo</h3>
-                <p class="cg-signup-card-sub">Salva i film. Traccia le serie. Ricevi consigli su misura ogni giorno.</p>
-            </div>
-            <div class="cg-signup-card-right">
-                <a href="/register" class="cg-signup-card-btn">
-                    Registrati gratis
-                    <span class="cg-signup-card-btn-arrow">→</span>
-                </a>
-                <span class="cg-signup-card-foot">10 secondi · No carta · No spam</span>
-            </div>
-        </div>
-    </section>
-    <style>
-        .cg-signup-card-wrap {
-            margin: 28px 0 32px;
-        }
-        .cg-signup-card {
-            position: relative;
-            display: flex;
-            align-items: center;
-            gap: 24px;
-            padding: 22px 28px;
-            background: linear-gradient(135deg, rgba(110,168,254,0.18), rgba(155,123,255,0.12) 60%, rgba(110,168,254,0.08));
-            border: 1px solid rgba(110,168,254,0.36);
-            border-radius: 20px;
-            box-shadow: 0 8px 28px rgba(110,168,254,0.10);
-        }
-        .cg-signup-card-x {
-            position: absolute; top: 10px; right: 12px;
-            background: transparent; border: 0;
-            color: rgba(255,255,255,0.5); font-size: 22px; line-height: 1;
-            cursor: pointer; padding: 4px 8px; border-radius: 6px;
-        }
-        .cg-signup-card-x:hover { color: rgba(255,255,255,0.95); background: rgba(255,255,255,0.08); }
-        .cg-signup-card-left { flex: 1; min-width: 0; }
-        .cg-signup-card-pill {
-            display: inline-block;
-            background: rgba(110,168,254,0.20);
-            color: #6ea8fe;
-            font-size: 11.5px;
-            font-weight: 800;
-            padding: 4px 10px;
-            border-radius: 999px;
-            margin-bottom: 10px;
-            letter-spacing: 0.3px;
-        }
-        .cg-signup-card-title {
-            margin: 0 0 6px;
-            font-size: 22px;
-            font-weight: 800;
-            color: #fff;
-            line-height: 1.2;
-        }
-        .cg-signup-card-sub {
-            margin: 0;
-            font-size: 14px;
-            color: rgba(255,255,255,0.72);
-            line-height: 1.5;
-        }
-        .cg-signup-card-right {
-            flex-shrink: 0;
-            display: flex;
-            flex-direction: column;
-            align-items: stretch;
-            gap: 8px;
-            min-width: 220px;
-        }
-        .cg-signup-card-btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            background: linear-gradient(135deg, #6ea8fe, #9b7bff);
-            color: #08101f;
-            text-decoration: none;
-            font-weight: 800;
-            font-size: 15.5px;
-            padding: 14px 22px;
-            border-radius: 14px;
-            box-shadow: 0 8px 20px rgba(110,168,254,0.40);
-            transition: filter 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
-        }
-        .cg-signup-card-btn:hover {
-            filter: brightness(1.08);
-            box-shadow: 0 10px 24px rgba(110,168,254,0.50);
-        }
-        .cg-signup-card-btn:active { transform: scale(0.97); }
-        .cg-signup-card-btn-arrow {
-            font-weight: 900;
-            transition: transform 0.15s ease;
-        }
-        .cg-signup-card-btn:hover .cg-signup-card-btn-arrow { transform: translateX(3px); }
-        .cg-signup-card-foot {
-            text-align: center;
-            font-size: 11.5px;
-            color: rgba(255,255,255,0.5);
-        }
-        @media (max-width: 720px) {
-            .cg-signup-card {
-                flex-direction: column;
-                align-items: stretch;
-                gap: 16px;
-                padding: 20px 18px;
-            }
-            .cg-signup-card-title { font-size: 19px; }
-            .cg-signup-card-sub { font-size: 13.5px; }
-            .cg-signup-card-right { min-width: 0; }
-            .cg-signup-card-btn { padding: 13px 20px; font-size: 15px; }
-        }
-        @media (max-width: 480px) {
-            .cg-signup-card-wrap { margin: 22px 0 24px; }
-            .cg-signup-card { padding: 18px 16px; }
-            .cg-signup-card-title { font-size: 18px; }
-        }
-
-        /* Le regole delle chip esempio sono state spostate nel blocco stili
-           del form, sempre renderizzato: qui stavano dentro il ramo riservato
-           agli ospiti e da utente loggato sparivano. */
-    </style>
-    <script>
-        try {
-            if (sessionStorage.getItem('cg_signup_card_dismissed') === '1') {
-                var s = document.getElementById('cg-signup-card-wrap');
-                if (s) s.style.display = 'none';
-            }
-        } catch (_) { /* sessionStorage non disponibile, ignora */ }
-    </script>
-    {% endif %}
-
-    {% if now_playing %}
-    <section class="cinema-strip-section">
-        <div class="personal-strip-header">
-            <span class="personal-strip-label">🎬 In sala adesso</span>
-        </div>
-        {# ⚠️ Il modificatore --nav NON e' decorativo: `.trend-nav` di base e'
-       opacity:0 E pointer-events:none, e solo `.personal-strip-wrap--nav
-       .trend-nav` le accende. Senza, le frecce esistono nel DOM ma sono
-       invisibili e non cliccabili, e su desktop la striscia non si puo'
-       scorrere. Mancava su entrambi i caroselli cinema. #}
-        <div class="personal-strip-wrap personal-strip-wrap--nav">
-            <button class="trend-nav trend-nav-left cinema-nav-left cinema-nav-left-np" type="button" aria-label="Scorri a sinistra">‹</button>
-            <div class="personal-strip-row cinema-strip-row" id="cinema-now-row">
-                {# Cap a 8 card per non saturare la banda 4G durante l'LCP window. #}
-                {% for item in now_playing[:8] %}
-                {% if item.tmdb_id %}
-                <a href="/film/{{ item.tmdb_id }}"
-                    class="personal-card cinema-card"
-                    style="display:flex;flex-direction:column;text-decoration:none;">
-                {% else %}
-                <div class="personal-card cinema-card"
-                    style="display:flex;flex-direction:column;cursor:default;">
-                {% endif %}
-                    <div class="personal-card-poster">
-                        <img src="{{ item.poster_url|replace('/w342/', '/w185/')|replace('/w500/', '/w185/') }}" alt="{{ item.title }}" loading="lazy">
-                        <span class="personal-card-type badge-movie">Film</span>
-                        {% if item.vote_average and item.vote_average > 0 %}
-                        <span class="personal-card-score">{{ item.vote_average }}/10</span>
-                        {% endif %}
-                    </div>
-                    <div class="personal-card-body">
-                        <div class="personal-card-title">{{ item.title }}</div>
-                        {% if item.release_date %}
-                        <div class="cinema-card-date">{{ item.release_date[:7] }}</div>
-                        {% endif %}
-                    </div>
-                {% if item.tmdb_id %}
-                </a>
-                {% else %}
-                </div>
-                {% endif %}
-                {% endfor %}
-            </div>
-            <button class="trend-nav trend-nav-right cinema-nav-right cinema-nav-right-np" type="button" aria-label="Scorri a destra">›</button>
-        </div>
-    </section>
-    {% endif %}
-
-    {% if upcoming %}
-    <section class="cinema-strip-section">
-        <div class="personal-strip-header">
-            <span class="personal-strip-label">🔜 Prossimamente</span>
-        </div>
-        {# ⚠️ Il modificatore --nav NON e' decorativo: `.trend-nav` di base e'
-       opacity:0 E pointer-events:none, e solo `.personal-strip-wrap--nav
-       .trend-nav` le accende. Senza, le frecce esistono nel DOM ma sono
-       invisibili e non cliccabili, e su desktop la striscia non si puo'
-       scorrere. Mancava su entrambi i caroselli cinema. #}
-        <div class="personal-strip-wrap personal-strip-wrap--nav">
-            <button class="trend-nav trend-nav-left cinema-nav-left cinema-nav-left-up" type="button" aria-label="Scorri a sinistra">‹</button>
-            <div class="personal-strip-row cinema-strip-row" id="cinema-upcoming-row">
-                {# Cap a 8 card per non saturare la banda 4G durante l'LCP window. #}
-                {% for item in upcoming[:8] %}
-                {% if item.tmdb_id %}
-                <a href="/film/{{ item.tmdb_id }}"
-                    class="personal-card cinema-card cinema-card--upcoming"
-                    style="display:flex;flex-direction:column;text-decoration:none;">
-                {% else %}
-                <div class="personal-card cinema-card cinema-card--upcoming"
-                    style="display:flex;flex-direction:column;cursor:default;">
-                {% endif %}
-                    <div class="personal-card-poster">
-                        <img src="{{ item.poster_url|replace('/w342/', '/w185/')|replace('/w500/', '/w185/') }}" alt="{{ item.title }}" loading="lazy">
-                        <span class="personal-card-type badge-upcoming">Prossimamente</span>
-                        {% if item.release_date %}
-                        <span class="cinema-card-release-overlay">{{ item.release_date[5:] | replace("-", "/") }}</span>
-                        {% endif %}
-                    </div>
-                    <div class="personal-card-body">
-                        <div class="personal-card-title">{{ item.title }}</div>
-                    </div>
-                {% if item.tmdb_id %}
-                </a>
-                {% else %}
-                </div>
-                {% endif %}
-                {% endfor %}
-            </div>
-            <button class="trend-nav trend-nav-right cinema-nav-right cinema-nav-right-up" type="button" aria-label="Scorri a destra">›</button>
-        </div>
-    </section>
-    {% endif %}
-
-    {# Striscia sport: porta d'ingresso alla sezione /sport. Vive in un file
-       a parte (_sport_strip_home.html) perche' e' autonoma e ha i suoi stili.
-       ⚠️ Niente {% if %}: e' l'unico link profondo alle competizioni dentro
-       la home, e deve esserci sempre. Le strisce qui sopra sono condizionate
-       ai dati TMDb, questa no.
-       ⚠️ Sui telefoni finisce nel gruppo order:8 insieme a cinema e news
-       (vedi le regole di reorder sopra) e rispetta l'ordine del DOM: non
-       serve aggiungerla all'elenco dei :not(). #}
-    {% include "_sport_strip_home.html" %}
-
-    {% if news %}
-    <section class="news-strip-section">
-        <div class="personal-strip-header">
-            <span class="personal-strip-label">🎬 Da non perdere questa settimana</span>
-        </div>
-        <div class="news-grid">
-            {% for item in news %}
-            <a href="{{ item.link }}" {% if not item.internal %}target="_blank" rel="noopener"{% endif %} class="news-card">
-                {% if item.thumb %}
-                <div class="news-card-thumb" style="background-image:url('{{ item.thumb|replace('/w780/', '/w300/') }}');"></div>
-                {% else %}
-                <div class="news-card-thumb news-card-thumb--empty">
-                    <i data-lucide="film" style="width:28px;height:28px;opacity:.3;"></i>
-                </div>
-                {% endif %}
-                <div class="news-card-body">
-                    <span class="news-card-source">{{ item.source }}</span>
-                    <div class="news-card-title">{{ item.title }}</div>
-                    {% if item.summary %}
-                    <p class="news-card-summary">{{ item.summary[:120] }}{% if item.summary|length >= 120 %}…{% endif %}</p>
-                    {% endif %}
-                </div>
-            </a>
-            {% endfor %}
-        </div>
-    </section>
-    {% endif %}
-
-</div>
-
-<!-- MODAL CINEMA -->
-<div class="dashboard-modal" id="cinema-modal" aria-hidden="true">
-    <div class="dashboard-modal-backdrop" data-cinema-close="true"></div>
-    <div class="dashboard-modal-card">
-        <button type="button" class="dashboard-modal-close" id="cinema-modal-close" aria-label="Chiudi">✕</button>
-
-        <div class="dashboard-modal-poster-wrap">
-            <img id="cinema-modal-poster" src="" alt="" class="dashboard-modal-poster">
-        </div>
-
-        <div class="dashboard-modal-content">
-            <div class="dashboard-editorial-badge" id="cinema-modal-badge"></div>
-            <h3 id="cinema-modal-title" class="modal-title-big"></h3>
-
-            <p id="cinema-modal-overview" class="modal-reason" style="color:var(--muted,#94a3b8);font-size:0.9rem;margin-bottom:14px;"></p>
-
-            <!-- Provider streaming (solo top_rated) -->
-            <div id="cinema-modal-providers" style="display:none;margin-bottom:14px;"></div>
-
-            <div class="modal-actions">
-                <!-- CTA dinamica: varia in base a now_playing vs upcoming -->
-                <a id="cinema-modal-cta-primary" href="#" target="_blank" class="modal-btn primary" style="display:none;">
-                    <i data-lucide="map-pin" style="width:15px;height:15px;stroke:currentColor;stroke-width:2;pointer-events:none;"></i>
-                    <span id="cinema-modal-cta-primary-text">Cerca al cinema</span>
-                </a>
-                <a id="cinema-modal-cta-tmdb" href="#" class="modal-btn secondary">
-                    <i data-lucide="info" style="width:15px;height:15px;stroke:currentColor;stroke-width:2;pointer-events:none;"></i>
-                    Scheda completa
-                </a>
-            </div>
-
-            <!-- Info data uscita (prossimamente) -->
-            <div id="cinema-modal-release-wrap" style="display:none;margin-top:14px;">
-                <div style="font-size:0.75rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:0.07em;margin-bottom:4px;">Data di uscita</div>
-                <div id="cinema-modal-release" style="font-size:1rem;font-weight:700;color:#fcd34d;"></div>
-            </div>
-
-            <!-- Nota no-streaming -->
-            <div id="cinema-modal-note" style="margin-top:14px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07);">
-                <p style="margin:0;font-size:0.78rem;color:var(--muted,#94a3b8);line-height:1.5;" id="cinema-modal-note-text"></p>
-            </div>
-        </div>
+    <div class="tab">
+      <div class="sq"><div class="sq-nome">Inter</div><div class="sq-ruolo">casa</div></div>
+      <div class="vs">
+        <div class="vs-ora">20:45</div>
+        <div class="vs-data">sabato 28 novembre</div>
+      </div>
+      <div class="sq"><div class="sq-nome">Genoa</div><div class="sq-ruolo">trasferta</div></div>
     </div>
-</div>
 
-{% endblock %}
+    <h1>Inter – Genoa: dove vederla in TV e in streaming</h1>
 
-{% block scripts %}
-<script src="/static/app.js?v=2"></script>
-<script>
-function updatePlaceholders(type) {
-    const film = ["Es. Interstellar", "Es. Drive", "Es. Inglourious Basterds", "Opzionale", "Opzionale", "Opzionale"];
-    const tv   = ["Es. Breaking Bad", "Es. Narcos", "Es. The Wire", "Opzionale", "Opzionale", "Opzionale"];
-    const list = type === "tv" ? tv : film;
-    ["movie1","movie2","movie3","movie4","movie5","movie6"].forEach((id, i) => {
-        const el = document.getElementById(id);
-        if (el) el.placeholder = list[i];
-    });
-}
+    <div class="chips">
+      <a class="chip chip--link" href="#">Serie A</a>
+      <span class="chip">13ª giornata</span>
+      <span class="chip">San Siro, Milano</span>
+      <span class="chip">Diretta</span>
+    </div>
 
-// Bottoni "ricerche preimpostate": riempiono i campi (NON inviano il form,
-// così l'utente vede come funziona e clicca lui "Trova consigli").
-function fillExample(type, t1, t2) {
-    // 1. imposta il tipo Film/Serie e allinea i placeholder
-    const radio = document.querySelector('input[name="content_type"][value="' + type + '"]');
-    if (radio) {
-        radio.checked = true;
-        if (typeof updatePlaceholders === "function") updatePlaceholders(type);
-    }
-    // 2. riempi i primi due titoli, svuota gli altri
-    const vals = [t1, t2, "", "", "", ""];
-    ["movie1","movie2","movie3","movie4","movie5","movie6"].forEach((id, i) => {
-        const el = document.getElementById(id);
-        if (el) el.value = vals[i] || "";
-    });
-    // 3. chiudi eventuali tendine di suggerimenti aperte
-    document.querySelectorAll(".suggestions").forEach(s => { s.innerHTML = ""; });
-    // 4. porta lo sguardo sul bottone "Trova consigli"
-    const submit = document.getElementById("submit-btn");
-    if (submit) submit.scrollIntoView({ behavior: "smooth", block: "center" });
-}
+  </div></div>
+</header>
 
-// Reset bottone se la pagina viene ripristinata da bfcache (es. tasto Indietro browser)
-window.addEventListener("pageshow", function(e) {
-    if (e.persisted) {
-        // 1. Reset stato bottone submit
-        const btn     = document.getElementById("submit-btn");
-        const btnText = btn?.querySelector(".btn-text");
-        const btnLoad = btn?.querySelector(".btn-loading");
-        if (btn) {
-            btn.disabled = false;
-            btn.classList.remove("is-loading");
-            if (btnText) btnText.style.display = "";
-            if (btnLoad) btnLoad.style.display = "none";
-        }
+<main class="wrap">
 
-        // 2. Fix "card vuota" su mobile dopo back-navigation:
-        //    bfcache ripristina la home alla posizione precedente (es. scroll
-        //    sulla card cliccata) ma a volte le immagini lazy non si re-triggerano.
-        //    Forziamo: scroll a inizio + ricreazione icone + nudge lazy-load.
-        try {
-            window.scrollTo({ top: 0, behavior: 'instant' });
-        } catch(_) { window.scrollTo(0, 0); }
+  <p class="risposta">
+    <b>Inter – Genoa si vede su DAZN, Sky Sport e NOW</b>, sabato 28 novembre alle 20:45.
+    <span class="no">Non è in chiaro</span>: serve un abbonamento a una delle tre.
+    Il modo più economico è <b>NOW, 9,99 € per il primo mese</b>.
+  </p>
 
-        // Re-render icone Lucide (defer + bfcache a volte le perde)
-        if (window.lucide && typeof lucide.createIcons === 'function') {
-            lucide.createIcons();
-        }
+  <section class="sez">
+    <div class="sez-t">Dove vederla</div>
+    <div class="piatt">
 
-        // Nudge lazy-loaded images: se hanno src ma sono "vuote", forza reload
-        document.querySelectorAll('img[loading="lazy"]').forEach(function(img) {
-            if (img.src && !img.complete) {
-                var s = img.src;
-                img.src = '';
-                img.src = s;
-            }
-        });
-    }
-});
+      <div class="p p--best">
+        <div>
+          <div class="p-nome">NOW <span class="badge">più economico</span></div>
+          <div class="p-cosa">Pass Sport, 3 partite di Serie A a giornata</div>
+        </div>
+        <div class="p-dx">
+          <div class="p-prezzo"><b>9,99 €</b>primo mese</div>
+          <a class="vai" href="#" rel="sponsored nofollow">Vai a NOW</a>
+        </div>
+      </div>
 
-// Loading state per la ricerca
-document.getElementById("recommend-form")?.addEventListener("submit", function(e) {
-    const btn     = document.getElementById("submit-btn");
-    const btnText = btn?.querySelector(".btn-text");
-    const btnLoad = btn?.querySelector(".btn-loading");
-    // Valida che almeno un campo sia compilato
-    const inputs = this.querySelectorAll('input[name^="movie"]');
-    const filled = [...inputs].some(i => i.value.trim().length > 1);
-    if (!filled) return; // lascia che la validazione nativa gestisca
-    if (btn) {
-        btn.disabled = true;
-        btn.classList.add("is-loading");
-        if (btnText) btnText.style.display = "none";
-        if (btnLoad) btnLoad.style.display = "inline-flex";
-    }
-});
+      <div class="p">
+        <div>
+          <div class="p-nome">DAZN</div>
+          <div class="p-cosa">Tutte le 380 partite del campionato</div>
+        </div>
+        <div class="p-dx">
+          <div class="p-prezzo"><b>19,99 €</b>al mese</div>
+          <a class="vai" href="#" rel="sponsored nofollow">Vai a DAZN</a>
+        </div>
+      </div>
 
-document.addEventListener("DOMContentLoaded", function () {
-    // ── Prefill da "Trova simili" ─────────────────────────────────────
-    // Link `/?prefill=Titolo&type=tv` (generato da detail.html → "Trova
-    // simili") deve compilare il primo input, settare il radio button al
-    // type corretto e fare auto-submit, così l'utente atterra direttamente
-    // sui consigli simili senza ulteriore click.
-    (function handlePrefillParam() {
-        try {
-            var params = new URLSearchParams(window.location.search);
-            var prefill = params.get('prefill');
-            var type    = params.get('type');
-            if (!prefill) return;
+      <div class="p">
+        <div>
+          <div class="p-nome">Sky Go</div>
+          <div class="p-cosa">Incluso con l'abbonamento Sky Sport</div>
+        </div>
+        <div class="p-dx">
+          <div class="p-prezzo"><b>da 19 €</b>al mese</div>
+          <a class="vai" href="#" rel="sponsored nofollow">Vai a Sky</a>
+        </div>
+      </div>
 
-            // Set content_type radio (default 'movie', accetta 'tv')
-            if (type === 'tv' || type === 'movie') {
-                var radio = document.querySelector('input[name="content_type"][value="' + type + '"]');
-                if (radio) {
-                    radio.checked = true;
-                    if (typeof updatePlaceholders === 'function') {
-                        updatePlaceholders(type);
-                    }
-                }
-            }
+    </div>
+  </section>
 
-            // Pre-fill movie1
-            var firstInput = document.getElementById('movie1');
-            if (!firstInput) return;
-            firstInput.value = prefill;
+  <section class="sez">
+    <div class="sez-t">Si vede in chiaro?</div>
+    <p class="chiaro">
+      <b>No.</b> In Serie A nessuna partita è trasmessa in chiaro: servono DAZN,
+      Sky o NOW. Gli unici incontri visibili senza abbonamento sono quelli di
+      <a href="#">Coppa Italia su Mediaset Infinity</a> e alcune partite di
+      Europa League su TV8 — che però spesso sono <b>in differita, non in diretta</b>.
+    </p>
+  </section>
 
-            // Scroll alla search panel così l'utente vede il pre-fill
-            // prima del submit (sensazione di "cosa sta succedendo")
-            var panel = document.getElementById('search-panel');
-            if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  <section class="sez">
+    <div class="sez-t">Le prossime</div>
+    <div class="due">
+      <div class="col">
+        <h3>Inter</h3>
+        <ul>
+          <li>Frosinone – Inter <span class="q">sab 5 dic, 18:00 · DAZN</span></li>
+          <li>Inter – Arsenal <span class="q">mer 9 dic, 21:00 · Sky, NOW</span></li>
+        </ul>
+      </div>
+      <div class="col">
+        <h3>Genoa</h3>
+        <ul>
+          <li>Genoa – Torino <span class="q">dom 6 dic, 15:00 · DAZN</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
 
-            // Auto-submit dopo breve delay (lascia tempo a smooth scroll
-            // di partire e all'utente di percepire la pre-compilazione)
-            var form = document.getElementById('recommend-form');
-            if (form) {
-                setTimeout(function () { form.submit(); }, 400);
-            }
-        } catch (_) { /* fail-safe: niente prefill */ }
-    })();
+  <section class="sez">
+    <div class="sez-t">Info</div>
+    <dl class="info">
+      <div><dt>Competizione</dt><dd>Serie A</dd></div>
+      <div><dt>Giornata</dt><dd>13ª</dd></div>
+      <div><dt>Stadio</dt><dd>San Siro</dd></div>
+      <div><dt>Calcio d'inizio</dt><dd>28/11, 20:45</dd></div>
+    </dl>
+  </section>
 
-    // ── Striscia piattaforme streaming ────────────────────────────────
-    // Carica loghi da TMDb via /home-platforms (server-cached 30gg).
-    // Se fallisce, lascia gli skeleton in piedi per qualche secondo e poi
-    // nasconde la sezione (no errori visibili).
-    //
-    // NOTA: avevo provato requestIdleCallback per spostare la mutazione DOM
-    // fuori dalla finestra LCP, ma sotto Lighthouse mobile (CPU 4x throttled)
-    // l'idle callback non fira mai -> le 8 skeleton continuano a pulsare
-    // all'infinito -> GPU sempre attiva -> Lighthouse non raggiunge mai idle
-    // e marca NO_LCP. Su DOMContentLoaded la fetch parte subito (50ms server-
-    // cached), le skeleton vengono rimpiazzate entro 1.5s e GPU va a idle.
-    (function loadPlatformStrip() {
-        const stripRow = document.getElementById("platform-strip-row");
-        if (!stripRow) return;
+  <div class="piede">
+    <p>Orari italiani. Dato verificato il 26 novembre 2026 su programmi.sky.it e
+    dazn.com. Canali e orari possono cambiare fino a poche ore prima.</p>
+    <p><a href="#">Tutte le partite di oggi in TV</a> ·
+       <a href="#">Dove vedere la Serie A</a></p>
+  </div>
 
-        fetch("/home-platforms")
-            .then(r => r.ok ? r.json() : [])
-            .then(platforms => {
-                if (!Array.isArray(platforms) || !platforms.length) {
-                    // Fallback: nasconde la sezione invece di lasciare skeleton vuoti
-                    const section = stripRow.closest(".platform-strip");
-                    if (section) section.style.display = "none";
-                    return;
-                }
-                // Sostituisce skeleton con tile reali.
-                // Tile cliccabili: <a href="/piattaforma/{slug}"> per le piattaforme
-                // con slug noto. Se il backend non restituisce slug (provider non
-                // mappato in PLATFORM_SLUGS), tile resta decorativa.
-                stripRow.innerHTML = platforms.map(p => {
-                    const slug = p.slug || '';
-                    const tileInner = `
-                        <img src="${escapeAttr(p.logo_url)}"
-                             alt="${escapeAttr(p.name || '')}"
-                             loading="lazy" decoding="async"
-                             onerror="this.parentElement.style.display='none'">
-                    `;
-                    if (slug) {
-                        return `<a class="platform-tile" href="/piattaforma/${escapeAttr(slug)}"
-                                   title="Cosa vedere su ${escapeAttr(p.name || '')}"
-                                   aria-label="Cosa vedere su ${escapeAttr(p.name || '')}">${tileInner}</a>`;
-                    }
-                    return `<div class="platform-tile" title="${escapeAttr(p.name || '')}">${tileInner}</div>`;
-                }).join("");
-            })
-            .catch(() => {
-                const section = stripRow.closest(".platform-strip");
-                if (section) section.style.display = "none";
-            });
-
-        // Helper inline (non polluiamo lo scope globale)
-        function escapeAttr(s) {
-            return String(s || "").replace(/[&<>"']/g, c =>
-                ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]
-            );
-        }
-    })();
-
-    // ── Nav fascia principale "I più apprezzati" ────────────────────────────
-    const row      = document.getElementById("hero-trending-row");
-    const leftBtn  = document.querySelector(".trend-nav-left-main");
-    const rightBtn = document.querySelector(".trend-nav-right-main");
-
-    if (row && leftBtn && rightBtn) {
-        leftBtn.addEventListener("click",  () => row.scrollBy({ left: -440, behavior: "smooth" }));
-        rightBtn.addEventListener("click", () => row.scrollBy({ left:  440, behavior: "smooth" }));
-    }
-
-    // NOTA: le card .trend-mini-card--hot sono <a href="/film/{id}" o "/serie/{id}">,
-    // navigano direttamente. NON aggiungere click handler qui — un vecchio handler
-    // chiamava openCinemaModal su questi link causando: doppio tap su mobile (hover
-    // sticky), modal "Nessuna descrizione" (data-cinema-* mai popolati), back button
-    // confuso (nav avvenuta in background).
-    // ────────────────────────────────────────────────────────────────────────
-
-    const extraTitles = document.getElementById("extra-titles");
-    const addTitleBtn = document.querySelector(".add-title-btn");
-
-    if (extraTitles && addTitleBtn) {
-        addTitleBtn.addEventListener("click", function () {
-            const isOpen = extraTitles.classList.toggle("is-open");
-            addTitleBtn.textContent = isOpen ? "−" : "+";
-        });
-    }
-
-    // ── Carosello personale ──────────────────────────────────────────────
-    const personalStrip = document.getElementById("home-personal-strip");
-    const personalRow   = document.getElementById("personal-strip-row");
-    const pNavLeft      = document.querySelector(".personal-nav-left");
-    const pNavRight     = document.querySelector(".personal-nav-right");
-
-    if (personalStrip && personalRow) {
-        // Scroll buttons
-        if (pNavLeft && pNavRight) {
-            pNavLeft.addEventListener("click",  () => personalRow.scrollBy({ left: -480, behavior: "smooth" }));
-            pNavRight.addEventListener("click", () => personalRow.scrollBy({ left:  480, behavior: "smooth" }));
-        }
-
-        // Carica consigli personali
-        fetch("/home-picks")
-            .then(r => {
-                if (!r.ok) return null;
-                return r.json();
-            })
-            .then(picks => {
-                if (!picks || picks.length === 0) {
-                    personalStrip.style.display = "none";
-                    return;
-                }
-
-                // Costruisce le card
-                personalRow.innerHTML = picks.map(p => {
-                    const typeLabel  = p.content_type === "tv" ? "Serie TV" : "Film";
-                    const typeClass  = p.content_type === "tv" ? "badge-tv" : "badge-movie";
-                    const scoreText  = p.score ? `${p.score}/10` : "";
-                    const posterHtml = p.poster_url
-                        ? `<img src="${p.poster_url}" alt="${escHtml(p.title)}" loading="lazy">`
-                        : `<div class="personal-card-no-poster"><i data-lucide="film" style="width:32px;height:32px;opacity:.4;"></i></div>`;
-
-                    // Build detail URL — tmdb_id may come as number or string
-                    const tmdbId = p.tmdb_id || p.tv_id || null;
-                    const basePath = (p.content_type === 'tv') ? 'serie' : 'film';
-                    const detailUrl = tmdbId ? `/${basePath}/${tmdbId}` : null;
-
-                    return `
-                    <a ${detailUrl ? `href="${detailUrl}"` : `href="#" onclick="searchByTitle(event, '${escAttr(p.title)}', '${escAttr(p.content_type)}')"`}
-                       class="personal-card"
-                       data-title="${escAttr(p.title)}"
-                       data-type="${escAttr(p.content_type)}"
-                       style="text-decoration:none;">
-                        <div class="personal-card-poster">
-                            ${posterHtml}
-                            <span class="personal-card-type ${typeClass}">${typeLabel}</span>
-                            ${scoreText ? `<span class="personal-card-score">${scoreText}</span>` : ""}
-                            <button class="personal-card-add-btn" data-title="${escAttr(p.title)}" data-type="${escAttr(p.content_type)}" title="Usa come punto di partenza">+</button>
-                        </div>
-                        <div class="personal-card-body">
-                            <div class="personal-card-title">${escHtml(p.title)}</div>
-                            ${p.reason ? `<p class="personal-card-reason">${escHtml(p.reason)}</p>` : ""}
-                        </div>
-                    </a>`;
-                }).join("");
-
-                // Re-init lucide icons
-                if (window.lucide) lucide.createIcons();
-
-                // Sincronizza stato + / - di tutti i bottoni con i valori degli input
-                function syncAddBtns() {
-                    const inputs = document.querySelectorAll('input[name^="movie"]');
-                    const filled = new Set(
-                        Array.from(inputs).map(i => i.value.trim().toLowerCase()).filter(Boolean)
-                    );
-                    personalRow.querySelectorAll(".personal-card-add-btn").forEach(b => {
-                        const isAdded = filled.has((b.dataset.title || "").toLowerCase());
-                        b.textContent = isAdded ? "\u2212" : "+";
-                        b.classList.toggle("is-added", isAdded);
-                    });
-                }
-
-                personalRow.querySelectorAll(".personal-card-add-btn").forEach(btn => {
-                    btn.addEventListener("click", function(e) {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        const title = this.dataset.title;
-                        const type  = this.dataset.type;
-                        const inputs = document.querySelectorAll('input[name^="movie"]');
-
-                        const alreadyIn = Array.from(inputs).find(
-                            i => i.value.trim().toLowerCase() === title.toLowerCase()
-                        );
-
-                        if (alreadyIn) {
-                            // Rimuovi e compatta i campi
-                            alreadyIn.value = "";
-                            const vals = Array.from(inputs).map(i => i.value.trim()).filter(Boolean);
-                            inputs.forEach((inp, idx) => { inp.value = vals[idx] || ""; });
-                        } else {
-                            // Seleziona il tipo
-                            const radio = document.querySelector('input[name="content_type"][value="' + type + '"]');
-                            if (radio) radio.click();
-
-                            // Inserisce nel primo campo vuoto
-                            let placed = false;
-                            for (const inp of inputs) {
-                                if (!inp.value.trim()) {
-                                    inp.value = title;
-                                    inp.focus();
-                                    placed = true;
-                                    break;
-                                }
-                            }
-                            if (!placed && inputs.length > 0) {
-                                inputs[0].value = title;
-                                inputs[0].focus();
-                            }
-
-                            document.getElementById("search-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                        }
-
-                        syncAddBtns();
-                    });
-                });
-
-                // Aggiorna i bottoni anche quando l'utente modifica gli input manualmente
-                document.querySelectorAll('input[name^="movie"]').forEach(inp => {
-                    inp.addEventListener("input", syncAddBtns);
-                });
-
-                personalStrip.style.display = "";
-            })
-            .catch(() => {
-                if (personalStrip) personalStrip.style.display = "none";
-            });
-    }
-
-    // ── Modal cinema ─────────────────────────────────────────────────────────
-    const cinemaModal     = document.getElementById("cinema-modal");
-    const cinemaClose     = document.getElementById("cinema-modal-close");
-    const cinemaPoster    = document.getElementById("cinema-modal-poster");
-    const cinemaBadge     = document.getElementById("cinema-modal-badge");
-    const cinemaTitle     = document.getElementById("cinema-modal-title");
-    const cinemaOverview  = document.getElementById("cinema-modal-overview");
-    const cinemaCtaPrim   = document.getElementById("cinema-modal-cta-primary");
-    const cinemaCtaText   = document.getElementById("cinema-modal-cta-primary-text");
-    const cinemaCtaTmdb   = document.getElementById("cinema-modal-cta-tmdb");
-    const cinemaRelWrap   = document.getElementById("cinema-modal-release-wrap");
-    const cinemaRelDate   = document.getElementById("cinema-modal-release");
-    const cinemaNoteText  = document.getElementById("cinema-modal-note-text");
-
-    function formatDate(iso) {
-        if (!iso || iso.length < 10) return iso;
-        const [y, m, d] = iso.split("-");
-        const months = ["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
-        return `${parseInt(d)} ${months[parseInt(m)-1]} ${y}`;
-    }
-
-    function openCinemaModal(card) {
-        const title    = card.dataset.cinemaTitle   || "";
-        const poster   = card.dataset.cinemaPoster  || "";
-        const overview = card.dataset.cinemaOverview|| "";
-        const vote     = card.dataset.cinemaVote    || "";
-        const date     = card.dataset.cinemaDate    || "";
-        const type     = card.dataset.cinemaType    || "";
-
-        cinemaTitle.textContent   = title;
-        cinemaOverview.textContent = overview || "Nessuna descrizione disponibile.";
-        cinemaPoster.alt = title;
-        cinemaPoster.src = "";          // reset first to force reload
-        if (poster) {
-            cinemaPoster.src = poster;
-            cinemaPoster.style.display = "block";
-        } else {
-            cinemaPoster.style.display = "none";
-        }
-
-        // Badge e CTA differenziati per tipo
-        if (type === "now_playing") {
-            cinemaBadge.textContent = "🎬 In sala adesso";
-            cinemaCtaText.textContent = "Cerca al cinema";
-            cinemaCtaPrim.href = `https://www.google.com/search?q=${encodeURIComponent(title + " cinema vicino a me")}`;
-            cinemaCtaPrim.style.display = "flex";
-            cinemaRelWrap.style.display = "none";
-            cinemaNoteText.textContent = "Questo film è attualmente in programmazione nelle sale cinematografiche. Non è ancora disponibile in streaming.";
-        } else if (type === "top_rated") {
-            const contentType = card.dataset.cinemaContentType || "movie";
-            cinemaBadge.textContent = "🏆 Molto apprezzato";
-            cinemaCtaPrim.style.display = "none";   // nascosto, i provider sostituiscono
-            cinemaRelWrap.style.display = "none";
-            cinemaNoteText.textContent = "Uno dei titoli più apprezzati degli ultimi mesi.";
-
-            // Carica watch providers reali
-            const providersEl = document.getElementById("cinema-modal-providers");
-            providersEl.style.display = "block";
-            providersEl.innerHTML = '<p style="color:var(--muted);font-size:0.82rem;">Caricamento piattaforme...</p>';
-
-            const endpoint = contentType === "tv"
-                ? `/watch-providers/tv/${tmdbId}`
-                : `/watch-providers?title=${encodeURIComponent(title)}&content_type=movie`;
-
-            fetch(endpoint)
-                .then(r => r.json())
-                .then(data => {
-                    const flatrate = data.flatrate || [];
-                    const rent     = data.rent     || [];
-                    const link     = data.link     || `https://www.justwatch.com/it/cerca?q=${encodeURIComponent(title)}`;
-
-                    if (flatrate.length === 0 && rent.length === 0) {
-                        providersEl.innerHTML = `<p style="color:var(--muted);font-size:0.82rem;">Non trovato su piattaforme streaming IT al momento.</p>
-                            <a href="${link}" target="_blank" class="modal-btn secondary" style="margin-top:8px;font-size:0.82rem;">
-                                Cerca su JustWatch
-                            </a>`;
-                        return;
-                    }
-
-                    let html = "";
-                    if (flatrate.length) {
-                        html += '<div style="font-size:0.72rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;margin-bottom:6px;">Incluso in abbonamento</div>';
-                        html += '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">';
-                        flatrate.forEach(p => {
-                            html += `<a href="${p.link || link}" target="_blank" rel="${p.is_affiliate ? 'sponsored' : 'nofollow'} noopener noreferrer" title="${p.name}"
-                                style="display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;
-                                background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.1);
-                                text-decoration:none;color:#fff;font-size:0.78rem;font-weight:600;transition:background 0.15s;">
-                                ${p.logo_url ? `<img src="${p.logo_url}" style="width:20px;height:20px;border-radius:4px;" alt="${p.name}">` : ""}
-                                ${p.name}
-                            </a>`;
-                        });
-                        html += "</div>";
-                    }
-                    if (rent.length) {
-                        html += '<div style="font-size:0.72rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:0.07em;margin-bottom:6px;">Noleggio/Acquisto</div>';
-                        html += '<div style="display:flex;flex-wrap:wrap;gap:8px;">';
-                        rent.slice(0, 4).forEach(p => {
-                            html += `<a href="${p.link || link}" target="_blank" rel="${p.is_affiliate ? 'sponsored' : 'nofollow'} noopener noreferrer" title="${p.name}"
-                                style="display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;
-                                background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);
-                                text-decoration:none;color:#94a3b8;font-size:0.78rem;font-weight:600;">
-                                ${p.logo_url ? `<img src="${p.logo_url}" style="width:20px;height:20px;border-radius:4px;" alt="${p.name}">` : ""}
-                                ${p.name}
-                            </a>`;
-                        });
-                        html += "</div>";
-                    }
-                    providersEl.innerHTML = html;
-                })
-                .catch(() => {
-                    providersEl.innerHTML = "";
-                    providersEl.style.display = "none";
-                });
-        } else {
-            cinemaBadge.textContent = "🔜 Prossimamente";
-            cinemaCtaPrim.style.display = "none";
-            if (date) {
-                cinemaRelWrap.style.display = "block";
-                cinemaRelDate.textContent = formatDate(date);
-            } else {
-                cinemaRelWrap.style.display = "none";
-            }
-            cinemaNoteText.textContent = "Non ancora uscito. Aggiungilo ai tuoi preferiti per trovarlo subito quando sarà disponibile in streaming.";
-        }
-
-        // Voto
-        if (vote && parseFloat(vote) > 0) {
-            cinemaTitle.insertAdjacentHTML("afterend",
-                `<div style="font-size:0.82rem;color:#fcd34d;font-weight:700;margin:4px 0 10px;">★ ${vote}/10</div>`
-            );
-        }
-
-        // Link scheda TMDb (search)
-        const tmdbId = card.dataset.cinemaTmdbId;
-        const contentType = card.dataset.cinemaContentType || "movie";
-        const internalPath = contentType === "tv" ? "serie" : "film";
-        cinemaCtaTmdb.href = tmdbId
-            ? `/${internalPath}/${tmdbId}`
-            : `https://www.themoviedb.org/search?query=${encodeURIComponent(title)}`;
-        cinemaCtaTmdb.target = tmdbId ? "_self" : "_blank";
-
-        cinemaModal.classList.add("is-open");
-        cinemaModal.setAttribute("aria-hidden", "false");
-        document.body.style.overflow = "hidden";
-        if (window.lucide) lucide.createIcons();
-    }
-
-    function closeCinemaModal() {
-        cinemaModal.classList.remove("is-open");
-        cinemaModal.setAttribute("aria-hidden", "true");
-        document.body.style.overflow = "";
-        // Rimuovi voto dinamico
-        const voteEl = cinemaTitle.nextElementSibling;
-        if (voteEl && voteEl.style.color === "rgb(252, 211, 77)") voteEl.remove();
-        // Reset providers
-        const providersEl = document.getElementById("cinema-modal-providers");
-        if (providersEl) { providersEl.innerHTML = ""; providersEl.style.display = "none"; }
-    }
-
-    if (cinemaModal) {
-        document.querySelectorAll(".cinema-card").forEach(card => {
-            // Se la card è un <a href="/film/{id}"> (cinema-card con tmdb_id),
-            // NON aggiungere il modal: lascia che il click navighi normalmente
-            // alla scheda completa. Aggiungere il modal causerebbe:
-            //  1. Modal si apre (handler JS gira)
-            //  2. Browser naviga in background (default <a> action)
-            //  3. Back button mostrerebbe scheda vuota a metà caricamento
-            // Il modal resta SOLO per card senza tmdb_id (es. "info-only" con
-            // sola data di uscita, niente scheda dettaglio TMDb disponibile).
-            if (card.tagName === "A" && card.getAttribute("href")) {
-                return;
-            }
-            card.addEventListener("click", () => openCinemaModal(card));
-        });
-        cinemaClose.addEventListener("click", closeCinemaModal);
-        cinemaModal.addEventListener("click", e => {
-            if (e.target.dataset.cinemaClose === "true") closeCinemaModal();
-        });
-        document.addEventListener("keydown", e => {
-            if (e.key === "Escape" && cinemaModal.classList.contains("is-open")) closeCinemaModal();
-        });
-    }
-    // ────────────────────────────────────────────────────────────────────────
-
-    // ── Nav caroselli cinema ────────────────────────────────────────────────
-    [
-        ["cinema-nav-left-np",  "cinema-nav-right-np",  "cinema-now-row"],
-        ["cinema-nav-left-up",  "cinema-nav-right-up",  "cinema-upcoming-row"],
-    ].forEach(([lClass, rClass, rowId]) => {
-        const row  = document.getElementById(rowId);
-        const lBtn = document.querySelector("." + lClass);
-        const rBtn = document.querySelector("." + rClass);
-        if (!row || !lBtn || !rBtn) return;
-        lBtn.addEventListener("click", () => row.scrollBy({ left: -440, behavior: "smooth" }));
-        rBtn.addEventListener("click", () => row.scrollBy({ left:  440, behavior: "smooth" }));
-    });
-    // ────────────────────────────────────────────────────────────────────────
-
-    // Fallback: se non c'è tmdb_id, pre-compila il form e scrolla
-    function searchByTitle(e, title, type) {
-        e.preventDefault();
-        const radio = document.querySelector('input[name="content_type"][value="' + type + '"]');
-        if (radio) radio.click();
-        const inputs = document.querySelectorAll('input[name^="movie"]');
-        if (inputs.length > 0) {
-            inputs[0].value = title;
-            inputs[0].focus();
-        }
-        document.getElementById("search-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-
-    function escHtml(s) {
-        return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-    }
-    function escAttr(s) {
-        return String(s || "").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
-    }
-});
-</script>
-{% endblock %}
+</main>
+</body>
+</html>
