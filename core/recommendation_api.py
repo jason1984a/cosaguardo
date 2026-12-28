@@ -2649,6 +2649,23 @@ PLATFORM_MAP = {
 }
 
 
+# ── Nazionalita' ────────────────────────────────────────────────────────
+# TMDb offre due chiavi diverse e NON intercambiabili:
+#   with_original_language  la LINGUA originale (it, fr, ko...)
+#   with_origin_country     il PAESE di produzione (US, GB...)
+# Per quasi tutte le nazionalita' la lingua basta e identifica meglio
+# ("film francesi" = film in francese). Fanno eccezione quelle anglofone:
+# "film americani" e "film inglesi" sono entrambi in inglese, e solo il
+# paese di produzione li distingue.
+PAESE_TMDB = {
+    "it": ("lingua", "it"),  "fr": ("lingua", "fr"),  "es": ("lingua", "es"),
+    "de": ("lingua", "de"),  "ja": ("lingua", "ja"),  "ko": ("lingua", "ko"),
+    "zh": ("lingua", "zh"),  "hi": ("lingua", "hi"),  "ru": ("lingua", "ru"),
+    "sv": ("lingua", "sv"),  "da": ("lingua", "da"),  "pt": ("lingua", "pt"),
+    "us": ("paese",  "US"),  "gb": ("paese",  "GB"),
+}
+
+
 def cerca_persona_tmdb(nome: str) -> dict:
     """
     Risolve un nome ("Brad Pitt") sulla persona TMDb piu' rilevante.
@@ -2727,6 +2744,7 @@ def _scopri_results_live(
     provider_id: int | None = None,
     decennio: str = "",
     persona_id: int | None = None,
+    paese: str = "",
 ) -> dict:
     """
     Risultati per la pagina /scopri con filtri combinabili.
@@ -2824,6 +2842,18 @@ def _scopri_results_live(
     elif anno == "classici":
         params[date_field_lte] = "2000-12-31"
         params["vote_count.gte"] = 200
+
+    # Nazionalita'
+    chiave_paese = PAESE_TMDB.get((paese or "").lower())
+    if chiave_paese:
+        quale, valore = chiave_paese
+        if quale == "lingua":
+            params["with_original_language"] = valore
+        else:
+            params["with_origin_country"] = valore
+        # Un cinema nazionale ha bacini di voto piu' piccoli di quello
+        # americano: con la soglia ordinaria resterebbero quattro titoli.
+        params["vote_count.gte"] = min(params.get("vote_count.gte", 50), 25)
 
     # Persona (attore o regista). with_people prende sia il cast sia la
     # troupe, quindi una sola chiave copre "con Brad Pitt" e "di Tarantino".
@@ -2972,6 +3002,7 @@ def get_scopri_results(
     provider_id: int | None = None,
     decennio: str = "",
     persona: str = "",
+    paese: str = "",
 ) -> dict:
     """
     Come _scopri_results_live, ma con una cache di tre ore davanti.
@@ -3003,7 +3034,7 @@ def get_scopri_results(
     chiave = (
         _dt.date.today().isoformat(),
         tipo, genere, mood, piattaforma, anno, voto, page, limit, provider_id,
-        decennio, persona_id,
+        decennio, persona_id, paese,
     )
 
     adesso = _t.time()
@@ -3017,12 +3048,12 @@ def get_scopri_results(
         # dai crediti, che pero' non sanno combinare genere o piattaforma.
         # Lo si dichiara con solo_persona invece di far finta di niente.
         dati = _risultati_persona_tv(persona_id, page=page, limit=limit)
-        dati["solo_persona"] = bool(genere or mood or piattaforma or anno or voto or decennio)
+        dati["solo_persona"] = bool(genere or mood or piattaforma or anno or voto or decennio or paese)
     else:
         dati = _scopri_results_live(
             tipo=tipo, genere=genere, mood=mood, piattaforma=piattaforma,
             anno=anno, voto=voto, page=page, limit=limit, provider_id=provider_id,
-            decennio=decennio, persona_id=persona_id or None,
+            decennio=decennio, persona_id=persona_id or None, paese=paese,
         )
     dati["persona"] = persona_nome
 

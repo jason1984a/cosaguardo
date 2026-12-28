@@ -9885,8 +9885,9 @@ def scopri(
     da:          str = "",
     decennio:    str = "",
     persona:     str = "",
+    paese:       str = "",
 ):
-    has_filters = any([genere, mood, piattaforma, anno, voto, decennio, persona])
+    has_filters = any([genere, mood, piattaforma, anno, voto, decennio, persona, paese])
 
     # ⚠️ Chi arriva da /cerca-libero ha scritto una frase e si e' visto
     # ricaricare una pagina di filtri: senza una conferma non sa se e' stato
@@ -9902,7 +9903,7 @@ def scopri(
         data = get_scopri_results(
             tipo=tipo, genere=genere, mood=mood,
             piattaforma=piattaforma, anno=anno, voto=voto, page=page,
-            decennio=decennio, persona=persona,
+            decennio=decennio, persona=persona, paese=paese,
         )
         strips = []
         results = data["results"]
@@ -9913,7 +9914,8 @@ def scopri(
             frase_prompt = descrivi({
                 "tipo": tipo, "genere": genere, "mood": mood,
                 "piattaforma": piattaforma, "anno": anno, "decennio": decennio,
-                "voto": voto, "persona": data.get("persona", ""), "titoli": [],
+                "voto": voto, "paese": paese,
+                "persona": data.get("persona", ""), "titoli": [],
             })
 
             note = []
@@ -9975,6 +9977,7 @@ def scopri(
             "nota_prompt":  nota_prompt,
             "decennio":     decennio,
             "persona":      persona,
+            "paese":        paese,
             "seo_title":   seo_title,
             "seo_desc":    seo_desc,
             "meta_robots": meta_robots,
@@ -10191,7 +10194,7 @@ def cerca_libero(request: Request, q: str = ""):
         destinazione = "/recommend?" + _pl_urlencode(parametri)
     else:
         parametri = {"tipo": dati["tipo"] or "film"}
-        for campo in ("genere", "mood", "piattaforma", "anno", "decennio", "voto"):
+        for campo in ("genere", "mood", "piattaforma", "anno", "decennio", "voto", "paese"):
             if dati.get(campo):
                 parametri[campo] = dati[campo]
         # Un solo nome: il motore filtra per una persona alla volta, e

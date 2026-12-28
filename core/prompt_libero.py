@@ -64,6 +64,8 @@ PIATTAFORME_VALIDE = {"netflix", "prime", "disney", "apple", "paramount", "now"}
 ANNI_VALIDI = {"recenti", "anno", "classici"}
 VOTI_VALIDI = {"7", "7.5", "8"}
 TIPI_VALIDI = {"film", "serie"}
+# Codici allineati a PAESE_TMDB in core/recommendation_api.py.
+PAESI_VALIDI = {"it","fr","es","de","ja","ko","zh","hi","ru","sv","da","pt","us","gb"}
 
 # ── Sinonimi: parola o frase -> valore del motore ────────────────────────
 # Le chiavi sono espressioni regolari gia' racchiuse tra confini di parola.
@@ -118,8 +120,27 @@ _VOTI = [
     ("7",   r"bell\w|\bbel\b|buon\w*|valid\w|consigliat\w|fatto bene|di qualit\w|niente di brutto|che valga"),
 ]
 
+# Nazionalita'. ⚠️ "americani" e "inglesi" non sono una lingua ma un paese
+# di produzione: la distinzione la fa PAESE_TMDB, qui si danno solo i codici.
+_PAESI = [
+    ("it", r"italian[oiae]|italiane|del cinema italiano|nostrani?"),
+    ("fr", r"frances[ie]"),
+    ("es", r"spagnol[oiae]|spagnole"),
+    ("de", r"tedesc[hoia]\w*"),
+    ("ja", r"giappones[ie]|anime giappones\w+|nipponic\w"),
+    ("ko", r"corean[oiae]|coreane|k-?drama"),
+    ("zh", r"cines[ie]"),
+    ("hi", r"indian[oiae]|indiane|bollywood"),
+    ("ru", r"russ[oiae]"),
+    ("sv", r"svedes[ie]"),
+    ("da", r"danes[ie]"),
+    ("pt", r"brasilian[oiae]|brasiliane|portoghes[ie]"),
+    ("us", r"american[oiae]|americane|hollywood\w*|statunitens[ie]"),
+    ("gb", r"ingles[ie]|britannic\w|del regno unito"),
+]
+
 _TIPI = [
-    ("serie", r"serie|serial\w*|telefilm|stagion\w|episod\w|puntat\w|sitcom|miniserie|serie tv|show"),
+    ("serie", r"serie|serial\w*|telefilm|k-?drama|stagion\w|episod\w|puntat\w|sitcom|miniserie|serie tv|show"),
     ("film",  r"film\w*|pellicol\w|lungometragg\w|movie|al cinema|un bel film"),
 ]
 
@@ -263,7 +284,7 @@ def _vuoto(fonte: str = "diretto") -> dict:
     return {
         "capito": False, "fuori_tema": True, "fonte": fonte,
         "tipo": "", "genere": "", "mood": "", "piattaforma": "",
-        "anno": "", "decennio": "", "voto": "", "titoli": [], "titoli_forse": [], "persone": [],
+        "anno": "", "decennio": "", "voto": "", "paese": "", "titoli": [], "titoli_forse": [], "persone": [],
         "prova_come_titolo": False,
     }
 
@@ -316,6 +337,7 @@ def interpreta(testo: str) -> dict:
         "piattaforma": piattaforma,
         "anno": _primo(_ANNI, basso),
         "decennio": _primo(_DECENNI, basso),
+        "paese": _primo(_PAESI, basso),
         "voto": _primo(_VOTI, basso),
         "titoli": _estrai_titoli(testo),
         "titoli_forse": [],
@@ -333,7 +355,8 @@ def interpreta(testo: str) -> dict:
     # "tipo" non basta: "un film" da solo non e' una ricerca, e' una categoria.
     dati["capito"] = bool(
         dati["genere"] or dati["mood"] or dati["piattaforma"]
-        or dati["anno"] or dati["decennio"] or dati["voto"] or dati["titoli"]
+        or dati["anno"] or dati["decennio"] or dati["voto"] or dati["paese"]
+        or dati["titoli"]
     )
 
     if not dati["capito"]:
@@ -369,6 +392,7 @@ Campi ammessi e valori ammessi (nessun altro valore e' accettato):
   "piattaforma": "netflix" | "prime" | "disney" | "apple" | "paramount" | "now" | ""
   "anno": "recenti" | "anno" | "classici" | ""
   "voto": "7" | "7.5" | "8" | ""
+  "paese": nazionalita' del titolo, uno di: "it" (italiani) | "fr" | "es" | "de" | "ja" (giapponesi) | "ko" (coreani) | "zh" | "hi" (indiani) | "ru" | "sv" | "da" | "pt" | "us" (americani) | "gb" (inglesi) | ""
   "titoli": lista di titoli di film o serie citati come riferimento (massimo 6, stringhe)
   "persone": lista di attori o registi citati (massimo 3, stringhe)
   "fuori_tema": true se la frase non riguarda film o serie TV, false altrimenti
@@ -496,6 +520,7 @@ def valida_estratto(grezzo: dict, fonte: str = "ai") -> dict:
         "anno": _str("anno", ANNI_VALIDI),
         "decennio": "",
         "voto": _str("voto", VOTI_VALIDI),
+        "paese": _str("paese", PAESI_VALIDI),
         "titoli": _lista("titoli", 6, 70),
         "titoli_forse": [],
         "persone": _lista("persone", 3, 50),
@@ -508,7 +533,7 @@ def valida_estratto(grezzo: dict, fonte: str = "ai") -> dict:
 
     dati["capito"] = bool(
         dati["genere"] or dati["mood"] or dati["piattaforma"]
-        or dati["anno"] or dati["voto"] or dati["titoli"]
+        or dati["anno"] or dati["voto"] or dati["paese"] or dati["titoli"]
     )
     if dati["fuori_tema"]:
         # Il modello dice fuori tema: si crede al rifiuto, mai all'inverso.
@@ -540,6 +565,16 @@ _ETICHETTE_MOOD = {
     "riflessivo": ("che fanno pensare", "che fanno pensare"),
     "spaventoso": ("da paura", "da paura"),
 }
+_ETICHETTE_PAESE = {
+    "it": ("italiani", "italiane"),     "fr": ("francesi", "francesi"),
+    "es": ("spagnoli", "spagnole"),     "de": ("tedeschi", "tedesche"),
+    "ja": ("giapponesi", "giapponesi"), "ko": ("coreani", "coreane"),
+    "zh": ("cinesi", "cinesi"),         "hi": ("indiani", "indiane"),
+    "ru": ("russi", "russe"),           "sv": ("svedesi", "svedesi"),
+    "da": ("danesi", "danesi"),         "pt": ("brasiliani", "brasiliane"),
+    "us": ("americani", "americane"),   "gb": ("inglesi", "inglesi"),
+}
+
 _ETICHETTE_PIATTAFORMA = {
     "netflix": "Netflix", "prime": "Prime Video", "disney": "Disney+",
     "apple": "Apple TV+", "paramount": "Paramount+", "now": "NOW",
@@ -565,6 +600,8 @@ def descrivi(dati: dict) -> str:
         return cosa + " " + _elenca(dati["titoli"])
 
     pezzi = ["serie" if serie else "film"]
+    if dati.get("paese"):
+        pezzi.append(_ETICHETTE_PAESE[dati["paese"]][g])
     if dati.get("genere"):
         pezzi.append(_ETICHETTE_GENERE[dati["genere"]][g])
     elif dati.get("mood"):
