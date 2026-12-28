@@ -6,3 +6,8 @@ __pycache__/
 # fuori per caso. I testi e gli script restano tracciati.
 social/**/*.mp4
 social/**/*.mov
+foto/
+foto.zip
+app iOS/
+crescita_originale.txt
+exit
