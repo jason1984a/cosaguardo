@@ -10121,6 +10121,15 @@ def cerca_libero(request: Request, q: str = ""):
             con_ai = _pl_interpreta_con_cache(testo)
             if con_ai and con_ai["capito"]:
                 dati = con_ai
+            else:
+                # Si distingue "l'AI non ha risposto" da "l'AI ha risposto
+                # che e' fuori tema": sono due guasti diversi e senza questa
+                # riga hanno lo stesso identico sintomo.
+                log.info("prompt_libero_ai: strato 2 senza esito (%s) per: %s",
+                         "nessuna risposta" if con_ai is None else "fuori tema o vuoto",
+                         testo[:80])
+        else:
+            log.info("prompt_libero_ai: strato 2 saltato, freno per IP attivo")
 
     if not dati["capito"]:
         contesto["errore"] = (

@@ -38,7 +38,15 @@ le parole dell'horror vanno sempre al mood e mai al genere.
 import os
 import re
 import json
+import logging
 import unicodedata
+
+# ⚠️ Ogni errore dello strato 2 viene inghiottito di proposito, cosi' il
+# sito non cade mai per colpa dell'AI. Il prezzo e' che un guasto diventa
+# invisibile: senza questi log l'unico sintomo e' "rifiuta sempre", che
+# somiglia a un problema di vocabolario e manda a cercare nel posto
+# sbagliato. Prefisso fisso per filtrare nei log di Render.
+log = logging.getLogger("cosaguardo.prompt_libero")
 
 # ── Vocabolario, allineato a core/recommendation_api.py ──────────────────
 # ⚠️ Questi valori devono restare identici alle chiavi di GENRE_MAP_MOVIE,
@@ -386,12 +394,16 @@ def interpreta_con_ai(testo: str, timeout: float = 6.0) -> dict | None:
     """
     chiave = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not chiave:
+        # ⚠️ Non si stampa MAI il valore, nemmeno troncato: solo il fatto
+        # che la variabile non c'e' o e' vuota.
+        log.warning("prompt_libero_ai: ANTHROPIC_API_KEY assente o vuota")
         return None
 
     testo = _normalizza(testo)
     if not testo:
         return None
 
+    modello = os.environ.get("PROMPT_LIBERO_MODELLO", "claude-haiku-5-5")
     try:
         import requests
         r = requests.post(
@@ -402,7 +414,7 @@ def interpreta_con_ai(testo: str, timeout: float = 6.0) -> dict | None:
                 "content-type": "application/json",
             },
             json={
-                "model": os.environ.get("PROMPT_LIBERO_MODELLO", "claude-haiku-5-5"),
+                "model": modello,
                 "max_tokens": 400,
                 "temperature": 0,
                 "system": _ISTRUZIONI_AI,
@@ -411,19 +423,28 @@ def interpreta_con_ai(testo: str, timeout: float = 6.0) -> dict | None:
             timeout=timeout,
         )
         if r.status_code != 200:
+            # Il corpo dell'errore dell'API dice la causa vera (modello
+            # inesistente, credito finito, chiave non valida) e non contiene
+            # la chiave. Troncato: non serve altro per capire.
+            log.warning("prompt_libero_ai: HTTP %s dal modello %s — %s",
+                        r.status_code, modello, (r.text or "")[:300])
             return None
         blocchi = r.json().get("content") or []
         grezzo = "".join(b.get("text", "") for b in blocchi if b.get("type") == "text")
-    except Exception:
+    except Exception as e:
+        log.warning("prompt_libero_ai: chiamata fallita (%s): %s",
+                    type(e).__name__, str(e)[:200])
         return None
 
     # Il modello a volte incornicia il JSON: si prende il primo oggetto.
     m = re.search(r"\{.*\}", grezzo, re.DOTALL)
     if not m:
+        log.warning("prompt_libero_ai: nessun JSON nella risposta: %s", grezzo[:200])
         return None
     try:
         grezzo_json = json.loads(m.group(0))
     except Exception:
+        log.warning("prompt_libero_ai: JSON non valido: %s", m.group(0)[:200])
         return None
     if not isinstance(grezzo_json, dict):
         return None
