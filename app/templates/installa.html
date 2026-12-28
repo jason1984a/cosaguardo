@@ -360,6 +360,64 @@
         }
     } catch (_) {}
 
+    // ── 1-bis. Inoltro automatico al Play Store ───────────────────────
+    // Misurato il 27/12: di 347 persone al giorno che la campagna app
+    // porta qui, solo ~50 arrivavano alla scheda del Play Store. L'86% si
+    // fermava su questa pagina. Non e' un margine da limare, e' il buco
+    // principale dell'imbuto — e la pagina, per chi arriva da quella
+    // campagna con un telefono Android, non aggiunge niente: gli chiede
+    // di scegliere fra due store quando ne ha solo uno.
+    //
+    // ⚠️ Condizioni strette di proposito. Si inoltra SOLO chi:
+    //   - arriva dalla campagna app (utm_campaign che inizia per app_install)
+    //   - e' su Android
+    //   - NON e' gia' dentro l'app: mandare un utente della TWA sulla
+    //     scheda del Play Store sarebbe assurdo, ed e' il primo errore che
+    //     verrebbe fatto riusando questo codice altrove
+    // Organici, iPhone, desktop e visite dirette vedono la pagina com'era.
+    try {
+        var daCampagnaApp = !!(cmp && /^app_install/.test(cmp));
+        var giaDentro = (ctx === 'android_app');
+        var gia_inoltrato = false;
+        try { gia_inoltrato = sessionStorage.getItem('cg-inoltro-play') === '1'; } catch (_) {}
+
+        if (daCampagnaApp && isAndroid && !giaDentro && !gia_inoltrato) {
+            var link = document.getElementById('cg-play-link');
+            var dove = link && link.href;
+            if (dove) {
+                try { sessionStorage.setItem('cg-inoltro-play', '1'); } catch (_) {}
+
+                // Si dice cosa sta succedendo invece di far sparire la
+                // pagina sotto le dita.
+                var avviso = document.createElement('div');
+                avviso.setAttribute('role', 'status');
+                avviso.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;' +
+                    'flex-direction:column;align-items:center;justify-content:center;gap:14px;' +
+                    'background:#0a0f20;color:#e8eefc;font-size:17px;font-weight:600;' +
+                    'text-align:center;padding:24px;';
+                avviso.innerHTML = '<div style="width:34px;height:34px;border:3px solid rgba(255,255,255,.25);' +
+                    'border-top-color:#6ea8fe;border-radius:50%;animation:cg-gira .8s linear infinite"></div>' +
+                    '<div>Ti porto su Google Play…</div>';
+                var stile = document.createElement('style');
+                stile.textContent = '@keyframes cg-gira{to{transform:rotate(360deg)}}';
+                document.head.appendChild(stile);
+                document.body.appendChild(avviso);
+
+                // ⚠️ L'attesa non e' cosmetica: la "visualizzazione della
+                // pagina di destinazione" che Meta conta, e su cui l'ad set
+                // e' ottimizzato, la registra il pixel. Inoltrando subito il
+                // pixel non farebbe in tempo a partire: spariscono i
+                // risultati della campagna e Meta perde il segnale su cui
+                // ottimizza. Meglio un secondo di attesa che una campagna
+                // cieca.
+                // location.replace e non href: col replace il tasto Indietro
+                // dallo store non riporta qui dentro, altrimenti si rimbalza.
+                setTimeout(function () { window.location.replace(dove); }, 1200);
+                return;
+            }
+        }
+    } catch (_) {}
+
     // ── 2. Chi e' gia' dentro l'app non deve vedersi proporre l'app ──
     if (ctx === 'android_app') {
         var box = document.getElementById('cg-android-scarica');
